@@ -1,0 +1,51 @@
+{
+  "name": "overcam",
+  "version": "1.0.0",
+  "main": "expo-router/entry",
+  "dependencies": {
+    "@expo/vector-icons": "^15.0.2",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native-community/netinfo": "12.0.1",
+    "@supabase/supabase-js": "^2.119.0",
+    "expo": "~58.0.23",
+    "expo-auth-session": "~58.0.20",
+    "expo-build-properties": "~58.0.12",
+    "expo-camera": "~58.0.14",
+    "expo-clipboard": "~58.0.4",
+    "expo-constants": "~58.0.15",
+    "expo-crypto": "~58.0.9",
+    "expo-file-system": "~58.0.13",
+    "expo-image-manipulator": "~58.0.16",
+    "expo-linking": "~58.0.16",
+    "expo-media-library": "~58.0.14",
+    "expo-notifications": "~58.1.8",
+    "expo-router": "~58.0.30",
+    "expo-sharing": "~58.0.22",
+    "expo-status-bar": "~58.0.4",
+    "expo-text-extractor": "2.0.0",
+    "expo-web-browser": "~58.1.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.30.1",
+    "react-native-share": "^12.3.1",
+    "react-native-url-polyfill": "^4.0.0",
+    "react-native-view-shot": "6.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "lint": "expo lint",
+    "test": "npx tsc --ignoreConfig --ignoreDeprecations 6.0 --types node src/lib/__tests__/jobLogic.test.ts --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck --outDir .expo/test-build && node --test .expo/test-build/__tests__/jobLogic.test.js"
+  },
+  "private": true
+}
