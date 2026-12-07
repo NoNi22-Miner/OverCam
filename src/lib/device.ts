@@ -68,3 +68,40 @@ export async function releaseOwnerCameraDevice(): Promise<void> {
   const { error } = await supabase.rpc('release_owner_camera_device', { p_device_key: key });
   if (error) throw new Error(error.message);
 }
+
+export async function releaseCameraDevice(userId: string): Promise<void> {
+  const { error } = await supabase.rpc('release_camera_device', { p_user_id: userId });
+  if (error) throw new Error(error.message);
+}
+
+export type CameraDeviceRow = {
+  id: string;
+  user_id: string;
+  device_key: string;
+  model: string | null;
+  os_name: string | null;
+  os_version: string | null;
+  app_version: string | null;
+  signed_in_at: string;
+  last_seen_at: string;
+  revoked_at: string | null;
+  profiles: {
+    display_name: string | null;
+    role: string | null;
+    user_code: string | null;
+    bound_camera_device_key: string | null;
+  } | null;
+};
+
+export async function listCameraDevices(): Promise<CameraDeviceRow[]> {
+  const { data, error } = await supabase
+    .from('member_devices')
+    .select(
+      'id, user_id, device_key, model, os_name, os_version, app_version, signed_in_at, last_seen_at, revoked_at, profiles(display_name, role, user_code, bound_camera_device_key)',
+    )
+    .eq('app_kind', 'overcam')
+    .is('revoked_at', null)
+    .order('last_seen_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as unknown as CameraDeviceRow[];
+}

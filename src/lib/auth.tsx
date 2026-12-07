@@ -28,6 +28,7 @@ import {
 } from './types';
 
 const PREFS_KEY = 'overcam:prefs';
+const LAST_BRAND_KEY = 'overcam:last-brand';
 const CACHE_PREFIX = 'overcam:cache:';
 
 type LocalPrefs = {
@@ -48,6 +49,8 @@ const DEFAULT_PREFS: LocalPrefs = {
 
 type AuthContextValue = {
   ready: boolean;
+  accountLoading: boolean;
+  accountError: string | null;
   online: boolean;
   session: Session | null;
   profile: Profile | null;
@@ -74,6 +77,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [accountLoading, setAccountLoading] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -100,9 +105,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    AsyncStorage.getItem(PREFS_KEY)
-      .then((raw) => {
-        if (raw) setPrefs({ ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<LocalPrefs>) });
+    Promise.all([AsyncStorage.getItem(PREFS_KEY), AsyncStorage.getItem(LAST_BRAND_KEY)])
+      .then(([rawPrefs, rawBrand]) => {
+        if (rawPrefs) setPrefs({ ...DEFAULT_PREFS, ...(JSON.parse(rawPrefs) as Partial<LocalPrefs>) });
+        if (rawBrand) setBrand(JSON.parse(rawBrand) as TeamBrand);
       })
       .catch(() => {});
   }, []);
@@ -139,6 +145,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadAccountData = useCallback(
     async (sess: Session) => {
       const uid = sess.user.id;
+      setAccountLoading(true);
+      setAccountError(null);
       // Hydrate from local cache first so app opens instantly even offline.
       const [cProf, cBrand, cLocs, cProds, cGrades, cStamp] = await Promise.all([
         cacheRead<Profile>(uid, 'profile'),
@@ -187,6 +195,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : allLocs.filter((l) => prof.location_ids.includes(l.id));
 
         setBrand(b);
+        if (b) await AsyncStorage.setItem(LAST_BRAND_KEY, JSON.stringify(b)).catch(() => {});
         setLocations(allowedLocs);
         setProducts(prods);
         setGrades(grds);
@@ -207,11 +216,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         await refreshDriveStatus();
-      } catch {
+      } catch (err) {
         // Offline fallback: if we already have cached profile, allow offline operation
         if (cProf && cProf.role !== 'onlooker') {
           setDeviceGate({ ok: true, offline: true });
+        } else {
+          setAccountError(err instanceof Error ? err.message : String(err));
         }
+      } finally {
+        setAccountLoading(false);
       }
     },
     [refreshDriveStatus],
@@ -231,8 +244,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await loadAccountData(next);
       } else {
         setProfile(null);
-        setBrand(null);
         setDeviceGate(null);
+        setAccountError(null);
+        setAccountLoading(false);
         setLocations([]);
         setProducts([]);
         setGrades([]);
@@ -281,6 +295,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         ready,
+        accountLoading,
+        accountError,
         online,
         session,
         profile,
