@@ -15,7 +15,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StampOverlay } from '../../components/StampOverlay';
 import { connectOwnerDrive, disconnectOwnerDrive } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { releaseOwnerCameraDevice } from '../../lib/device';
+import {
+  listCameraDevices,
+  loadCameraDeviceKey,
+  releaseCameraDevice,
+  releaseOwnerCameraDevice,
+  type CameraDeviceRow,
+} from '../../lib/device';
 import { tr } from '../../lib/i18n';
 import type { LangCode, SocialTarget, StampConfig } from '../../lib/types';
 
@@ -62,11 +68,21 @@ export default function SettingsScreen() {
   const [draftConfig, setDraftConfig] = useState<StampConfig>(stampConfig);
   const [savingStamp, setSavingStamp] = useState(false);
   const [driveBusy, setDriveBusy] = useState(false);
+  const [camDevices, setCamDevices] = useState<CameraDeviceRow[]>([]);
+  const [myCamKey, setMyCamKey] = useState('');
+  const [releasingUserId, setReleasingUserId] = useState<string | null>(null);
 
   useEffect(() => {
     setDraftStampLang(stampLang);
     setDraftConfig(stampConfig);
   }, [stampLang, stampConfig]);
+
+  useEffect(() => {
+    loadCameraDeviceKey().then(setMyCamKey).catch(() => {});
+    if (isOwner) {
+      listCameraDevices().then(setCamDevices).catch(() => {});
+    }
+  }, [isOwner]);
 
   const redirectUri = AuthSession.makeRedirectUri({ scheme: 'overcam', path: 'gdrive-callback' });
 
@@ -174,13 +190,96 @@ export default function SettingsScreen() {
           <View style={styles.row2}>
             {isOwner && (
               <Pressable onPress={onReleaseOwnSlot} style={styles.outlineBtn}>
-                <Text style={styles.outlineBtnText}>Release Slot</Text>
+                <Text style={styles.outlineBtnText}>Release My Slot</Text>
               </Pressable>
             )}
             <Pressable onPress={signOut} style={[styles.outlineBtn, { borderColor: '#FCA5A5' }]}>
               <Text style={[styles.outlineBtnText, { color: '#DC2626' }]}>{L.signOut}</Text>
             </Pressable>
           </View>
+
+          {isOwner && camDevices.length > 0 && (
+            <View style={{ borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 10, gap: 8 }}>
+              <Text style={styles.fieldLabel}>Team OverCam Slots ({camDevices.length})</Text>
+              {camDevices.map((d) => {
+                const name = d.profiles?.display_name || d.profiles?.user_code || 'Member';
+                const role = d.profiles?.role?.toUpperCase() || '';
+                const isMine = d.device_key === myCamKey || d.user_id === profile?.id;
+                const isBound =
+                  d.profiles?.bound_camera_device_key != null &&
+                  d.profiles.bound_camera_device_key === d.device_key;
+                return (
+                  <View
+                    key={d.id}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      paddingVertical: 6,
+                      paddingHorizontal: 10,
+                      borderRadius: 9,
+                      backgroundColor: '#F8FAFC',
+                      borderWidth: 1,
+                      borderColor: '#E2E8F0',
+                    }}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }}>
+                        {name} {role ? `· ${role}` : ''} {isMine ? '(This Phone)' : ''}
+                      </Text>
+                      <Text style={styles.meta}>
+                        {[d.model, d.os_name, d.os_version].filter(Boolean).join(' ')}
+                        {isBound ? ' · Bound' : ''}
+                      </Text>
+                    </View>
+                    {!isMine && isBound && (
+                      <Pressable
+                        disabled={releasingUserId === d.user_id}
+                        onPress={() => {
+                          Alert.alert(
+                            'Release OverCam Slot?',
+                            `${name} can sign in on a new OverCam phone after you release this slot.`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Release',
+                                style: 'destructive',
+                                onPress: async () => {
+                                  setReleasingUserId(d.user_id);
+                                  try {
+                                    await releaseCameraDevice(d.user_id);
+                                    const updated = await listCameraDevices();
+                                    setCamDevices(updated);
+                                  } catch (err) {
+                                    Alert.alert('Error', err instanceof Error ? err.message : String(err));
+                                  } finally {
+                                    setReleasingUserId(null);
+                                  }
+                                },
+                              },
+                            ],
+                          );
+                        }}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          borderColor: '#FCA5A5',
+                          backgroundColor: '#FEF2F2',
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#DC2626' }}>
+                          {releasingUserId === d.user_id ? '...' : 'Release'}
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          )}
         </View>
 
         {/* 2. Default Social App & Reminder Timer */}

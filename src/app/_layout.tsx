@@ -8,7 +8,17 @@ import { tr } from '../lib/i18n';
 import { JobsProvider } from '../lib/jobsStore';
 
 function RootGate() {
-  const { ready, session, deviceGate, prefs, replaceOwnerCameraSlot, signOut } = useAuth();
+  const {
+    ready,
+    accountLoading,
+    accountError,
+    session,
+    deviceGate,
+    prefs,
+    refreshCatalog,
+    replaceOwnerCameraSlot,
+    signOut,
+  } = useAuth();
   const segments = useSegments();
   const router = useRouter();
   const [replacing, setReplacing] = useState(false);
@@ -24,11 +34,28 @@ function RootGate() {
     }
   }, [ready, session, deviceGate, segments, router]);
 
-  if (!ready) {
+  if (!ready || (session && accountLoading && !deviceGate)) {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color="#0284C7" />
       </View>
+    );
+  }
+
+  if (session && accountError && !deviceGate) {
+    return (
+      <SafeAreaView style={styles.gateRoot}>
+        <View style={styles.gateCard}>
+          <Text style={styles.gateTitle}>OverCam Sign In</Text>
+          <Text style={styles.gateBody}>{accountError}</Text>
+          <Pressable onPress={refreshCatalog} style={styles.primaryBtn}>
+            <Text style={styles.primaryBtnText}>Retry</Text>
+          </Pressable>
+          <Pressable onPress={signOut} style={styles.secondaryBtn}>
+            <Text style={styles.secondaryBtnText}>{L.signOut}</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
     );
   }
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,7 +19,7 @@ import { supabase } from '../lib/supabase';
 import type { LangCode } from '../lib/types';
 
 export default function LoginScreen() {
-  const { prefs, updatePrefs } = useAuth();
+  const { brand, prefs, updatePrefs } = useAuth();
   const L = tr(prefs.uiLang);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -70,10 +71,19 @@ export default function LoginScreen() {
           </View>
 
           <View style={styles.brandBlock}>
-            <View style={styles.logoBadge}>
-              <Text style={styles.logoText}>OC</Text>
-            </View>
-            <Text style={styles.title}>{L.loginTitle}</Text>
+            {brand?.logo ? (
+              <Image
+                source={{
+                  uri: brand.logo.startsWith('data:') ? brand.logo : `data:image/png;base64,${brand.logo}`,
+                }}
+                style={styles.logoImg}
+              />
+            ) : (
+              <View style={styles.logoBadge}>
+                <Text style={styles.logoText}>OC</Text>
+              </View>
+            )}
+            <Text style={styles.title}>{brand?.team_name ? `${brand.team_name} · OverCam` : L.loginTitle}</Text>
             <Text style={styles.subtitle}>{L.loginSub}</Text>
           </View>
 
@@ -142,6 +152,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#0F172A',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  logoImg: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
   },
   logoText: { color: '#FFFFFF', fontSize: 22, fontWeight: '900' },
   title: { fontSize: 28, fontWeight: '800', color: '#0F172A' },
