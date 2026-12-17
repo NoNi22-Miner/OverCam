@@ -193,7 +193,7 @@ export default function SettingsScreen() {
           </Text>
           {Platform.OS === 'web' && (
             <Text style={{ fontSize: 12, color: '#0369A1', fontWeight: '600' }}>
-              Web / PC session does not use a bound phone slot · Stock sync notes auto-tag "Updated with WEB".
+              Web / PC session does not use a bound phone slot · Stock sync notes auto-tag &quot;Updated with WEB&quot;.
             </Text>
           )}
           <View style={styles.row2}>

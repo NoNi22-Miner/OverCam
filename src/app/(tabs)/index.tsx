@@ -501,7 +501,7 @@ export default function CameraScreen() {
             }}
           >
             <Text style={{ fontSize: 11, fontWeight: '700', color: '#1E40AF' }}>
-              Web / PC Mode · Does not take a bound phone slot · Stock sync notes auto-tag "Updated with WEB".
+              Web / PC Mode · Does not take a bound phone slot · Stock sync notes auto-tag &quot;Updated with WEB&quot;.
             </Text>
           </View>
         )}
