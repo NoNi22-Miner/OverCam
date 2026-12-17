@@ -24,23 +24,28 @@ export default function LoginScreen() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const ready = identifier.trim().length >= 3 && password.length >= 6;
 
   async function onSignIn() {
     if (!ready || busy) return;
     setBusy(true);
+    setErrorMsg(null);
     try {
       const email = await resolveLogin(identifier);
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
-        Alert.alert(
-          'Sign in failed',
-          /invalid login credentials|banned/i.test(error.message) ? 'Wrong login or password.' : error.message,
-        );
+        const friendly = /invalid login credentials|banned/i.test(error.message)
+          ? 'Wrong login or password.'
+          : error.message;
+        setErrorMsg(friendly);
+        Alert.alert('Sign in failed', friendly);
       }
     } catch (err) {
-      Alert.alert('Sign in failed', err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg);
+      Alert.alert('Sign in failed', msg);
     } finally {
       setBusy(false);
     }
@@ -92,9 +97,13 @@ export default function LoginScreen() {
               <Text style={styles.label}>{L.loginIdentifier}</Text>
               <TextInput
                 value={identifier}
-                onChangeText={setIdentifier}
+                onChangeText={(v) => {
+                  setIdentifier(v);
+                  setErrorMsg(null);
+                }}
                 autoCapitalize="none"
                 autoCorrect={false}
+                autoComplete="username"
                 keyboardType="email-address"
                 placeholder="STF-01 / username / owner@company.com"
                 placeholderTextColor="#94A3B8"
@@ -106,14 +115,32 @@ export default function LoginScreen() {
               <Text style={styles.label}>{L.loginPassword}</Text>
               <TextInput
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={(v) => {
+                  setPassword(v);
+                  setErrorMsg(null);
+                }}
                 secureTextEntry
+                autoComplete="password"
                 placeholder="••••••••"
                 placeholderTextColor="#94A3B8"
                 onSubmitEditing={onSignIn}
                 style={styles.input}
               />
             </View>
+
+            {errorMsg ? (
+              <View
+                style={{
+                  borderWidth: 1,
+                  borderColor: '#DC2626',
+                  backgroundColor: '#FEF2F2',
+                  borderRadius: 10,
+                  padding: 10,
+                }}
+              >
+                <Text style={{ color: '#DC2626', fontWeight: '700', fontSize: 13 }}>{errorMsg}</Text>
+              </View>
+            ) : null}
 
             <Pressable
               onPress={onSignIn}
@@ -131,7 +158,7 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F8FAFC' },
-  content: { flexGrow: 1, justifyContent: 'center', padding: 24, gap: 20 },
+  content: { flexGrow: 1, justifyContent: 'center', padding: 24, gap: 20, maxWidth: 460, width: '100%', alignSelf: 'center' },
   langRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   langChip: {
     paddingHorizontal: 12,

@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import * as FileSystem from 'expo-file-system/legacy';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import { recordCameraMovement, saveFinishedJobAudit, uploadPhotoToOwnerDrive } from './api';
 import { useAuth } from './auth';
 import {
@@ -165,9 +166,25 @@ export function JobsProvider({ children }: { children: ReactNode }) {
           if (asset.photo.driveUrl) continue;
           const localUri = asset.photo.stampedUri || asset.photo.rawUri;
           try {
-            const base64 = await FileSystem.readAsStringAsync(localUri, {
-              encoding: FileSystem.EncodingType.Base64,
-            });
+            let base64: string;
+            if (Platform.OS === 'web') {
+              const resp = await fetch(localUri);
+              const blob = await resp.blob();
+              base64 = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = () => reject(new Error('Could not read uploaded photo bytes'));
+                reader.onload = () => {
+                  const res = String(reader.result ?? '');
+                  const idx = res.indexOf('base64,');
+                  resolve(idx >= 0 ? res.slice(idx + 7) : res);
+                };
+                reader.readAsDataURL(blob);
+              });
+            } else {
+              base64 = await FileSystem.readAsStringAsync(localUri, {
+                encoding: FileSystem.EncodingType.Base64,
+              });
+            }
             const up = await uploadPhotoToOwnerDrive({
               monthFolder: folders.monthFolder,
               dayFolder: folders.dayFolder,
