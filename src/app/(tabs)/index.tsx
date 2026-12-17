@@ -5,8 +5,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { extractTextFromImage } from 'expo-text-extractor';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +19,7 @@ import { ItemPickerModal } from '../../components/ItemPickerModal';
 import { StampOverlay } from '../../components/StampOverlay';
 import { useAuth } from '../../lib/auth';
 import { tr } from '../../lib/i18n';
+import { pickImageFromStorage } from '../../lib/imageRead';
 import { useJobs } from '../../lib/jobsStore';
 import { matchProducts } from '../../lib/match';
 import type { JobItemAction, JobType, Product } from '../../lib/types';
@@ -169,13 +170,7 @@ export default function CameraScreen() {
     return { rawUri: resized.uri, capturedAt: new Date().toISOString() };
   }
 
-  async function handlePrimaryShutter() {
-    if (busy) return;
-    if (captureMode === 'ocr') {
-      await runLabelOcr();
-      return;
-    }
-
+  async function submitCapturedPhoto(photo: { rawUri: string; capturedAt: string }) {
     if (subPanel === 'start') {
       if (!activeLoc) {
         Alert.alert('No Location', 'Your account has no active location assigned in Stock Oversee.');
@@ -185,29 +180,22 @@ export default function CameraScreen() {
         Alert.alert('Customer Name Required', 'Please enter Customer / Supplier Name before starting.');
         return;
       }
-      setBusy(true);
-      try {
-        const photo = await snapRawPhoto();
-        if (!photo) return;
-        const job = await startJob({
-          jobType,
-          locationId: activeLoc.id,
-          locationCode: activeLoc.code,
-          customerName,
-          truckPlate,
-          note,
-          startPhoto: { rawUri: photo.rawUri, stampedUri: null, capturedAt: photo.capturedAt },
-        });
-        setItemTargetJobId(job.id);
-        setItemAction(job.jobType === 'BONGKAR' ? 'IN' : 'OUT');
-        setCustomerName('');
-        setTruckPlate('');
-        setNote('');
-        setSubPanel('item');
-        Alert.alert('Job Added to Pending', `${job.jobRef} · ${job.customerName}\nNow snap 1st Item photo or open Pending.`);
-      } finally {
-        setBusy(false);
-      }
+      const job = await startJob({
+        jobType,
+        locationId: activeLoc.id,
+        locationCode: activeLoc.code,
+        customerName,
+        truckPlate,
+        note,
+        startPhoto: { rawUri: photo.rawUri, stampedUri: null, capturedAt: photo.capturedAt },
+      });
+      setItemTargetJobId(job.id);
+      setItemAction(job.jobType === 'BONGKAR' ? 'IN' : 'OUT');
+      setCustomerName('');
+      setTruckPlate('');
+      setNote('');
+      setSubPanel('item');
+      Alert.alert('Job Added to Pending', `${job.jobRef} · ${job.customerName}\nNow snap 1st Item photo or open Pending.`);
       return;
     }
 
@@ -232,77 +220,102 @@ export default function CameraScreen() {
             ? 'TRANSFER'
             : 'OUT';
 
-      setBusy(true);
-      try {
-        const photo = await snapRawPhoto();
-        if (!photo) return;
-        await addItemToJob(activeItemJob.id, {
-          action: effAction,
-          productId: selectedProduct.id,
-          productName: selectedProduct.name,
-          productCode: selectedProduct.barcode,
-          unit: selectedProduct.unit,
-          structured: selectedProduct.structured,
-          gradeId: selectedGradeId,
-          gradeName,
-          qty: parsedQty,
-          fromLocationId: activeItemJob.locationId,
-          fromLocationCode: activeItemJob.locationCode,
-          toLocationId: effAction === 'TRANSFER' && destLoc ? destLoc.id : null,
-          toLocationCode: effAction === 'TRANSFER' && destLoc ? destLoc.code : null,
-          photo: { rawUri: photo.rawUri, stampedUri: null, capturedAt: photo.capturedAt },
-        });
-        setSelectedProduct(null);
-        setQtyText('1');
-        Alert.alert(
-          'Item Attached',
-          `Added ${parsedQty} ${selectedProduct.unit} ${selectedProduct.name} to ${activeItemJob.customerName}.`,
-        );
-      } finally {
-        setBusy(false);
-      }
+      await addItemToJob(activeItemJob.id, {
+        action: effAction,
+        productId: selectedProduct.id,
+        productName: selectedProduct.name,
+        productCode: selectedProduct.barcode,
+        unit: selectedProduct.unit,
+        structured: selectedProduct.structured,
+        gradeId: selectedGradeId,
+        gradeName,
+        qty: parsedQty,
+        fromLocationId: activeItemJob.locationId,
+        fromLocationCode: activeItemJob.locationCode,
+        toLocationId: effAction === 'TRANSFER' && destLoc ? destLoc.id : null,
+        toLocationCode: effAction === 'TRANSFER' && destLoc ? destLoc.code : null,
+        photo: { rawUri: photo.rawUri, stampedUri: null, capturedAt: photo.capturedAt },
+      });
+      setSelectedProduct(null);
+      setQtyText('1');
+      Alert.alert(
+        'Item Attached',
+        `Added ${parsedQty} ${selectedProduct.unit} ${selectedProduct.name} to ${activeItemJob.customerName}.`,
+      );
       return;
     }
 
-    // Sub-Panel 3: Finish Truck (Requires selected pending truck!)
     if (!activeFinishJob) {
       Alert.alert('Pick Truck First', L.pickTruckToFinish);
       return;
     }
+    await swapPendingPhoto(
+      activeFinishJob.id,
+      { kind: 'finish' },
+      { rawUri: photo.rawUri, stampedUri: null, capturedAt: photo.capturedAt },
+    );
+    const finishedId = activeFinishJob.id;
+    setFinishTargetJobId(null);
+    router.push(`/job/${finishedId}`);
+  }
+
+  async function handleUploadStoragePhoto() {
+    if (busy) return;
     setBusy(true);
     try {
-      const photo = await snapRawPhoto();
-      if (!photo) return;
-      await swapPendingPhoto(
-        activeFinishJob.id,
-        { kind: 'finish' },
-        { rawUri: photo.rawUri, stampedUri: null, capturedAt: photo.capturedAt },
-      );
-      const finishedId = activeFinishJob.id;
-      setFinishTargetJobId(null);
-      router.push(`/job/${finishedId}`);
+      const scanInfo = subPanel === 'item' && !selectedProduct;
+      const picked = await pickImageFromStorage({ scanInfo });
+      if (!picked) return;
+
+      if (picked.barcodes.length > 0 && subPanel === 'item' && !selectedProduct) {
+        const code = picked.barcodes[0];
+        const exact = products.find((p) => p.barcode.toLowerCase() === code.toLowerCase());
+        const matched = exact ?? matchProducts([code], products, 1)[0]?.product ?? null;
+        if (matched) {
+          setSelectedProduct(matched);
+          Alert.alert('Barcode Matched', `${matched.name}\nPhoto ready — tap Upload/Attach or shutter.`);
+          return;
+        }
+      }
+
+      if (picked.textBlocks.length > 0 && subPanel === 'item' && !selectedProduct) {
+        const best = matchProducts(picked.textBlocks, products, 3);
+        if (best.length > 0) {
+          setSelectedProduct(best[0].product);
+          Alert.alert('Photo OCR Matched', `${best[0].product.name}\nVerify qty & submit photo.`);
+          return;
+        }
+      }
+
+      await submitCapturedPhoto({ rawUri: picked.rawUri, capturedAt: picked.capturedAt });
+    } catch (err) {
+      Alert.alert('Upload Error', err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
   }
 
-  if (!permission) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color="#0284C7" />
-      </View>
-    );
-  }
-
-  if (!permission.granted) {
-    return (
-      <SafeAreaView style={styles.center}>
-        <Text style={styles.permText}>{L.cameraPermNeeded}</Text>
-        <Pressable onPress={requestPermission} style={styles.primaryBtn}>
-          <Text style={styles.primaryBtnText}>{L.grantCamera}</Text>
-        </Pressable>
-      </SafeAreaView>
-    );
+  async function handlePrimaryShutter() {
+    if (busy) return;
+    if (Platform.OS !== 'web' && !permission?.granted) {
+      requestPermission();
+      return;
+    }
+    if (captureMode === 'ocr') {
+      await runLabelOcr();
+      return;
+    }
+    setBusy(true);
+    try {
+      const photo = await snapRawPhoto();
+      if (!photo) {
+        Alert.alert('No Camera Photo', 'Use "PNG / Photo" button to upload an image from storage.');
+        return;
+      }
+      await submitCapturedPhoto(photo);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const nowIso = new Date().toISOString();
@@ -310,6 +323,7 @@ export default function CameraScreen() {
     subPanel === 'start' ||
     (subPanel === 'item' && !!activeItemJob) ||
     (subPanel === 'finish' && !!activeFinishJob);
+  const cameraReady = !!permission?.granted;
 
   const canTransfer =
     activeItemJob?.jobType === 'MUAT' &&
@@ -342,20 +356,33 @@ export default function CameraScreen() {
         <View style={[styles.netDot, { backgroundColor: online ? '#10B981' : '#F59E0B' }]} />
       </View>
 
-      {/* Live Camera Viewfinder with Live Timemark Preview */}
+      {/* Live Camera Viewfinder (with Storage Photo / Web fallback) */}
       <View style={styles.cameraWrap}>
-        <CameraView
-          ref={cameraRef}
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          enableTorch={torch}
-          barcodeScannerSettings={
-            captureMode === 'barcode'
-              ? { barcodeTypes: ['qr', 'ean13', 'ean8', 'code128', 'code39', 'upc_a', 'upc_e'] }
-              : undefined
-          }
-          onBarcodeScanned={captureMode === 'barcode' ? onBarcodeScanned : undefined}
-        />
+        {cameraReady ? (
+          <CameraView
+            ref={cameraRef}
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            enableTorch={torch}
+            barcodeScannerSettings={
+              captureMode === 'barcode'
+                ? { barcodeTypes: ['qr', 'ean13', 'ean8', 'code128', 'code39', 'upc_a', 'upc_e'] }
+                : undefined
+            }
+            onBarcodeScanned={captureMode === 'barcode' ? onBarcodeScanned : undefined}
+          />
+        ) : (
+          <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', padding: 16, gap: 10 }]}>
+            <Text style={{ color: '#E2E8F0', textAlign: 'center', fontWeight: '700', fontSize: 13 }}>
+              {Platform.OS === 'web'
+                ? 'Browser mode: use PNG / Photo below or enable webcam access'
+                : L.cameraPermNeeded}
+            </Text>
+            <Pressable onPress={requestPermission} style={styles.primaryBtn}>
+              <Text style={styles.primaryBtnText}>{L.grantCamera}</Text>
+            </Pressable>
+          </View>
+        )}
 
         {/* Viewfinder Top Mode Pills + Flash */}
         <View style={styles.vfTopBar}>
@@ -376,9 +403,11 @@ export default function CameraScreen() {
               </Pressable>
             ))}
           </View>
-          <Pressable onPress={() => setTorch((v) => !v)} style={styles.flashBtn}>
-            <Ionicons name={torch ? 'flash' : 'flash-off'} size={18} color="#FFFFFF" />
-          </Pressable>
+          {cameraReady && (
+            <Pressable onPress={() => setTorch((v) => !v)} style={styles.flashBtn}>
+              <Ionicons name={torch ? 'flash' : 'flash-off'} size={18} color="#FFFFFF" />
+            </Pressable>
+          )}
         </View>
 
         {/* Live Stamp Overlay Preview (or Finish Truck Unlock Prompt) */}
@@ -640,36 +669,57 @@ export default function CameraScreen() {
           </View>
         )}
 
-        {/* Primary Shutter Button */}
-        <Pressable
-          onPress={handlePrimaryShutter}
-          disabled={
-            busy ||
-            (subPanel === 'finish' && !activeFinishJob && captureMode !== 'ocr') ||
-            (subPanel === 'item' && !activeItemJob && captureMode !== 'ocr')
-          }
-          style={[
-            styles.shutterBtn,
-            (busy ||
+        {/* Primary Shutter + Storage PNG / Photo Upload Row */}
+        <View style={styles.row2}>
+          <Pressable
+            onPress={handlePrimaryShutter}
+            disabled={
+              busy ||
+              !cameraReady ||
               (subPanel === 'finish' && !activeFinishJob && captureMode !== 'ocr') ||
-              (subPanel === 'item' && !activeItemJob && captureMode !== 'ocr')) &&
-              styles.shutterDisabled,
-          ]}
-        >
-          <Text style={styles.shutterText}>
-            {busy
-              ? '...'
-              : captureMode === 'ocr'
-                ? `🔎 ${L.modeOcr}`
-                : subPanel === 'start'
-                  ? `📸 ${jobType === 'MUAT' ? L.snapBeginMuat : L.snapBeginBongkar}`
-                  : subPanel === 'item'
-                    ? `📸 ${L.snapItemBtn}`
-                    : activeFinishJob
-                      ? `🏁 ${L.snapFinishFor}: ${activeFinishJob.customerName}`
-                      : L.selectTruckFirst}
-          </Text>
-        </Pressable>
+              (subPanel === 'item' && !activeItemJob && captureMode !== 'ocr')
+            }
+            style={[
+              styles.shutterBtn,
+              { flex: 1 },
+              (busy ||
+                !cameraReady ||
+                (subPanel === 'finish' && !activeFinishJob && captureMode !== 'ocr') ||
+                (subPanel === 'item' && !activeItemJob && captureMode !== 'ocr')) &&
+                styles.shutterDisabled,
+            ]}
+          >
+            <Text style={styles.shutterText}>
+              {busy
+                ? '...'
+                : captureMode === 'ocr'
+                  ? `🔎 ${L.modeOcr}`
+                  : subPanel === 'start'
+                    ? `📸 ${jobType === 'MUAT' ? L.snapBeginMuat : L.snapBeginBongkar}`
+                    : subPanel === 'item'
+                      ? `📸 ${L.snapItemBtn}`
+                      : activeFinishJob
+                        ? `🏁 ${L.snapFinishFor}: ${activeFinishJob.customerName}`
+                        : L.selectTruckFirst}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={handleUploadStoragePhoto}
+            disabled={
+              busy ||
+              (subPanel === 'finish' && !activeFinishJob) ||
+              (subPanel === 'item' && !activeItemJob)
+            }
+            style={[
+              styles.shutterBtn,
+              { backgroundColor: '#334155', paddingHorizontal: 14 },
+              (busy || (subPanel === 'finish' && !activeFinishJob) || (subPanel === 'item' && !activeItemJob)) &&
+                styles.shutterDisabled,
+            ]}
+          >
+            <Text style={styles.shutterText}>📁 PNG</Text>
+          </Pressable>
+        </View>
       </ScrollView>
 
       <ItemPickerModal

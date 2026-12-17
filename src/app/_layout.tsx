@@ -6,6 +6,9 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../lib/auth';
 import { tr } from '../lib/i18n';
 import { JobsProvider } from '../lib/jobsStore';
+import { installWebAlert } from '../lib/webAlert';
+
+installWebAlert();
 
 function RootGate() {
   const {

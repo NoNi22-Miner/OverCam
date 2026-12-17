@@ -25,6 +25,7 @@ import { stockAtLocation } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { tr } from '../../lib/i18n';
 import { buildJobTimelineCaption, formatClock, formatQty } from '../../lib/jobLogic';
+import { pickImageFromStorage } from '../../lib/imageRead';
 import { useJobs } from '../../lib/jobsStore';
 import { savePhotosToGallery, shareOrderedJobBundle } from '../../lib/shareBundle';
 import type { Product, StockRow } from '../../lib/types';
@@ -450,7 +451,7 @@ export default function JobDetailScreen() {
             </View>
           ) : (
             <Text style={[styles.meta, { padding: 14, textAlign: 'center' }]}>
-              Tap "{L.snapFinishNow}" to capture the final truck departure / unloading complete photo.
+              Tap &ldquo;{L.snapFinishNow}&rdquo; to capture the final truck departure / unloading complete photo.
             </Text>
           )}
         </View>
@@ -512,6 +513,26 @@ export default function JobDetailScreen() {
           <View style={styles.retakeBar}>
             <Pressable onPress={() => setRetakeTarget(null)} style={styles.retakeCancel}>
               <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              onPress={async () => {
+                if (!retakeTarget || !job) return;
+                try {
+                  const picked = await pickImageFromStorage();
+                  if (!picked) return;
+                  await swapPendingPhoto(job.id, retakeTarget, {
+                    rawUri: picked.rawUri,
+                    stampedUri: null,
+                    capturedAt: picked.capturedAt,
+                  });
+                  setRetakeTarget(null);
+                } catch (err) {
+                  Alert.alert('Upload Error', err instanceof Error ? err.message : String(err));
+                }
+              }}
+              style={styles.retakeCancel}
+            >
+              <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>📁 PNG / Photo</Text>
             </Pressable>
             <Pressable onPress={captureRetake} style={styles.retakeSnap}>
               <Text style={{ color: '#0F172A', fontWeight: '800', fontSize: 15 }}>📸 Capture</Text>

@@ -1,7 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { type ComponentRef, forwardRef, useImperativeHandle, useRef, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, Platform, StyleSheet, View } from 'react-native';
 import ViewShot from 'react-native-view-shot';
 import { buildOrderedJobAssets, type OrderedJobAsset } from '../lib/jobLogic';
 import type { LangCode, OverCamJob, StampConfig } from '../lib/types';
@@ -40,14 +40,25 @@ export const StampBatchRenderer = forwardRef<StampBatchRendererHandle>((_, ref) 
 
   useImperativeHandle(ref, () => ({
     async renderJobStamps({ job, ptName, logoBase64, stampLang, stampConfig }) {
-      const dir = `${FileSystem.documentDirectory ?? FileSystem.cacheDirectory}overcam/${job.id}/`;
-      await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-
       const ordered = buildOrderedJobAssets(job);
       let startUri = job.startPhoto.rawUri;
       let finishUri = job.finishPhoto?.rawUri ?? '';
       const itemUris: Record<string, string> = {};
       const orderedUris: string[] = [];
+
+      const baseDir = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
+      if (Platform.OS === 'web' || !baseDir) {
+        for (const asset of ordered) {
+          orderedUris.push(asset.photo.rawUri);
+          if (asset.role === 'start') startUri = asset.photo.rawUri;
+          else if (asset.role === 'finish') finishUri = asset.photo.rawUri;
+          else if (asset.role === 'item' && asset.item) itemUris[asset.item.id] = asset.photo.rawUri;
+        }
+        return { startUri, finishUri, itemUris, orderedUris };
+      }
+
+      const dir = `${baseDir}overcam/${job.id}/`;
+      await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
 
       for (const asset of ordered) {
         const loadedPromise = new Promise<void>((resolve) => {

@@ -2,14 +2,16 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import type { OverCamJob } from './types';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+}
 
 export async function ensureReminderPermissions(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
