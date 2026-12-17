@@ -8,14 +8,31 @@ const DEVICE_KEY_STORAGE = 'overcam:device-key';
 
 let cachedKey: string | null = null;
 
+export function currentCameraDeviceKey(): string | null {
+  return cachedKey;
+}
+
 export async function loadCameraDeviceKey(): Promise<string> {
-  if (cachedKey) return cachedKey;
+  if (cachedKey) {
+    if (Platform.OS === 'web' && !cachedKey.startsWith('oc-web-')) {
+      const bare = cachedKey.replace(/^(oc-|web-)+/, '');
+      cachedKey = `oc-web-${bare || Crypto.randomUUID()}`.slice(0, 80);
+      await AsyncStorage.setItem(DEVICE_KEY_STORAGE, cachedKey).catch(() => {});
+    }
+    return cachedKey;
+  }
   const existing = await AsyncStorage.getItem(DEVICE_KEY_STORAGE);
   if (existing && existing.length >= 8) {
+    if (Platform.OS === 'web' && !existing.startsWith('oc-web-')) {
+      const bare = existing.replace(/^(oc-|web-)+/, '');
+      cachedKey = `oc-web-${bare || Crypto.randomUUID()}`.slice(0, 80);
+      await AsyncStorage.setItem(DEVICE_KEY_STORAGE, cachedKey).catch(() => {});
+      return cachedKey;
+    }
     cachedKey = existing;
     return existing;
   }
-  const fresh = `oc-${Crypto.randomUUID()}`;
+  const fresh = Platform.OS === 'web' ? `oc-web-${Crypto.randomUUID()}`.slice(0, 80) : `oc-${Crypto.randomUUID()}`;
   cachedKey = fresh;
   await AsyncStorage.setItem(DEVICE_KEY_STORAGE, fresh);
   return fresh;
@@ -25,7 +42,26 @@ function appVersion(): string {
   return String(Constants.expoConfig?.version ?? '1.0.0');
 }
 
+function webModelName(): string {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  let os = 'Browser';
+  if (/Windows/i.test(ua)) os = 'Windows PC';
+  else if (/Macintosh|Mac OS/i.test(ua)) os = 'Mac';
+  else if (/Android/i.test(ua)) os = 'Mobile Web';
+  else if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS Web';
+  else if (/Linux/i.test(ua)) os = 'Linux PC';
+
+  let browser = '';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/Chrome\//i.test(ua)) browser = 'Chrome';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua)) browser = 'Safari';
+
+  return (browser ? `Web · ${os} (${browser}) (OverCam)` : `Web · ${os} (OverCam)`).slice(0, 80);
+}
+
 function modelName(): string {
+  if (Platform.OS === 'web') return webModelName();
   if (Platform.OS === 'ios') return 'iPhone (OverCam)';
   if (Platform.OS === 'android') return 'Android (OverCam)';
   return 'Web (OverCam)';
@@ -71,6 +107,11 @@ export async function releaseOwnerCameraDevice(): Promise<void> {
 
 export async function releaseCameraDevice(userId: string): Promise<void> {
   const { error } = await supabase.rpc('release_camera_device', { p_user_id: userId });
+  if (error) throw new Error(error.message);
+}
+
+export async function revokeCameraDevice(id: string): Promise<void> {
+  const { error } = await supabase.rpc('revoke_device', { p_id: id });
   if (error) throw new Error(error.message);
 }
 

@@ -489,6 +489,22 @@ export default function CameraScreen() {
         contentContainerStyle={styles.controlsContent}
         keyboardShouldPersistTaps="handled"
       >
+        {Platform.OS === 'web' && (
+          <View
+            style={{
+              backgroundColor: '#EFF6FF',
+              borderColor: '#93C5FD',
+              borderWidth: 1,
+              borderRadius: 10,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+            }}
+          >
+            <Text style={{ fontSize: 11, fontWeight: '700', color: '#1E40AF' }}>
+              Web / PC Mode · Does not take a bound phone slot · Stock sync notes auto-tag "Updated with WEB".
+            </Text>
+          </View>
+        )}
         {subPanel === 'start' && (
           <>
             <View style={styles.row2}>

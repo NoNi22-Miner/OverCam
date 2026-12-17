@@ -3,6 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import {
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,6 +21,7 @@ import {
   loadCameraDeviceKey,
   releaseCameraDevice,
   releaseOwnerCameraDevice,
+  revokeCameraDevice,
   type CameraDeviceRow,
 } from '../../lib/device';
 import { tr } from '../../lib/i18n';
@@ -182,13 +184,20 @@ export default function SettingsScreen() {
         <View style={styles.card}>
           <View style={styles.rowBetween}>
             <Text style={styles.cardTitle}>📱 {L.deviceSlotSection}</Text>
-            <Text style={styles.okPill}>Active</Text>
+            <Text style={styles.okPill}>
+              {Platform.OS === 'web' ? 'Web Session' : 'Active'}
+            </Text>
           </View>
           <Text style={styles.meta}>
             {profile?.display_name} ({profile?.role?.toUpperCase()}) · {brand?.team_name ?? 'Stock Oversee'}
           </Text>
+          {Platform.OS === 'web' && (
+            <Text style={{ fontSize: 12, color: '#0369A1', fontWeight: '600' }}>
+              Web / PC session does not use a bound phone slot · Stock sync notes auto-tag "Updated with WEB".
+            </Text>
+          )}
           <View style={styles.row2}>
-            {isOwner && (
+            {isOwner && Platform.OS !== 'web' && (
               <Pressable onPress={onReleaseOwnSlot} style={styles.outlineBtn}>
                 <Text style={styles.outlineBtnText}>Release My Slot</Text>
               </Pressable>
@@ -204,8 +213,10 @@ export default function SettingsScreen() {
               {camDevices.map((d) => {
                 const name = d.profiles?.display_name || d.profiles?.user_code || 'Member';
                 const role = d.profiles?.role?.toUpperCase() || '';
-                const isMine = d.device_key === myCamKey || d.user_id === profile?.id;
+                const isWeb = d.os_name?.toLowerCase() === 'web';
+                const isMine = !!myCamKey && d.device_key === myCamKey;
                 const isBound =
+                  !isWeb &&
                   d.profiles?.bound_camera_device_key != null &&
                   d.profiles.bound_camera_device_key === d.device_key;
                 return (
@@ -226,29 +237,33 @@ export default function SettingsScreen() {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }}>
-                        {name} {role ? `· ${role}` : ''} {isMine ? '(This Phone)' : ''}
+                        {name} {role ? `· ${role}` : ''} {isMine ? (isWeb ? '(This Browser)' : '(This Phone)') : ''}
                       </Text>
                       <Text style={styles.meta}>
                         {[d.model, d.os_name, d.os_version].filter(Boolean).join(' ')}
-                        {isBound ? ' · Bound' : ''}
+                        {isWeb ? ' · Web (no phone slot)' : isBound ? ' · Bound' : ''}
                       </Text>
                     </View>
-                    {!isMine && isBound && (
+                    {!isMine && (isBound || isWeb) && (
                       <Pressable
-                        disabled={releasingUserId === d.user_id}
+                        disabled={releasingUserId === d.id || releasingUserId === d.user_id}
                         onPress={() => {
                           Alert.alert(
-                            'Release OverCam Slot?',
-                            `${name} can sign in on a new OverCam phone after you release this slot.`,
+                            isWeb ? 'Sign out Web session?' : 'Release OverCam Slot?',
+                            isWeb
+                              ? `${name} will need to sign in again in that browser.`
+                              : `${name} can sign in on a new OverCam phone after you release this slot.`,
                             [
                               { text: 'Cancel', style: 'cancel' },
                               {
-                                text: 'Release',
+                                text: isWeb ? 'Sign out' : 'Release',
                                 style: 'destructive',
                                 onPress: async () => {
-                                  setReleasingUserId(d.user_id);
+                                  const key = isWeb ? d.id : d.user_id;
+                                  setReleasingUserId(key);
                                   try {
-                                    await releaseCameraDevice(d.user_id);
+                                    if (isWeb) await revokeCameraDevice(d.id);
+                                    else await releaseCameraDevice(d.user_id);
                                     const updated = await listCameraDevices();
                                     setCamDevices(updated);
                                   } catch (err) {
@@ -271,7 +286,11 @@ export default function SettingsScreen() {
                         }}
                       >
                         <Text style={{ fontSize: 12, fontWeight: '800', color: '#DC2626' }}>
-                          {releasingUserId === d.user_id ? '...' : 'Release'}
+                          {releasingUserId === d.id || releasingUserId === d.user_id
+                            ? '...'
+                            : isWeb
+                              ? 'Sign out Web'
+                              : 'Release'}
                         </Text>
                       </Pressable>
                     )}
