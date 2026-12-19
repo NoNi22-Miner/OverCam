@@ -17,8 +17,9 @@ import { formatQty, formatStampDate } from '../../lib/jobLogic';
 import type { StockShortageRow } from '../../lib/types';
 
 export default function MissingQtyScreen() {
-  const { prefs, online } = useAuth();
+  const { prefs, online, profile } = useAuth();
   const L = tr(prefs.uiLang);
+  const canMarkCounted = profile?.role === 'owner' || profile?.role === 'oversee';
   const [rows, setRows] = useState<StockShortageRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -118,21 +119,26 @@ export default function MissingQtyScreen() {
                 </Text>
 
                 {isOpen ? (
-                  <View style={styles.actions}>
-                    <Pressable
-                      disabled={busy || !online}
-                      onPress={() => onResolve(item, 'deduct_remaining')}
-                      style={[styles.primaryBtn, (busy || !online) && { opacity: 0.5 }]}
-                    >
-                      <Text style={styles.primaryBtnText}>{busy ? '...' : L.resolveDeductBtn}</Text>
-                    </Pressable>
-                    <Pressable
-                      disabled={busy || !online}
-                      onPress={() => onResolve(item, 'mark_counted')}
-                      style={[styles.outlineBtn, (busy || !online) && { opacity: 0.5 }]}
-                    >
-                      <Text style={styles.outlineBtnText}>{L.resolveCountedBtn}</Text>
-                    </Pressable>
+                  <View style={{ gap: 6, marginTop: 4 }}>
+                    <View style={styles.actions}>
+                      <Pressable
+                        disabled={busy || !online}
+                        onPress={() => onResolve(item, 'deduct_remaining')}
+                        style={[styles.primaryBtn, (busy || !online) && { opacity: 0.5 }]}
+                      >
+                        <Text style={styles.primaryBtnText}>{busy ? '...' : L.resolveDeductBtn}</Text>
+                      </Pressable>
+                      {canMarkCounted && (
+                        <Pressable
+                          disabled={busy || !online}
+                          onPress={() => onResolve(item, 'mark_counted')}
+                          style={[styles.outlineBtn, (busy || !online) && { opacity: 0.5 }]}
+                        >
+                          <Text style={styles.outlineBtnText}>{L.resolveCountedBtn}</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                    {!canMarkCounted && <Text style={styles.meta}>{L.resolveCountedSupervisorOnly}</Text>}
                   </View>
                 ) : (
                   <Text style={styles.resolvedNote}>

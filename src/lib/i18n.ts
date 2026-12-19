@@ -118,6 +118,7 @@ export type Strings = {
   shortageResolved: string;
   resolveDeductBtn: string;
   resolveCountedBtn: string;
+  resolveCountedSupervisorOnly: string;
 
   // Settings
   deviceSlotSection: string;
@@ -256,6 +257,7 @@ export const DICT: Record<LangCode, Strings> = {
     shortageResolved: 'RESOLVED',
     resolveDeductBtn: 'Deduct After IN',
     resolveCountedBtn: 'Mark Counted',
+    resolveCountedSupervisorOnly: 'Supervisor (Owner / Oversee) required to mark counted.',
 
     deviceSlotSection: 'Companion Device Slot',
     socialAppSection: 'Default Social Media App',
@@ -392,6 +394,7 @@ export const DICT: Record<LangCode, Strings> = {
     shortageResolved: 'SELESAI',
     resolveDeductBtn: 'Potong Setelah IN',
     resolveCountedBtn: 'Tandai Sudah Cek',
+    resolveCountedSupervisorOnly: 'Verifikasi atasan (Owner / Oversee) diperlukan untuk menandai sudah cek.',
 
     deviceSlotSection: 'Slot Perangkat Pendamping',
     socialAppSection: 'Aplikasi Sosial Media Utama',
@@ -528,6 +531,7 @@ export const DICT: Record<LangCode, Strings> = {
     shortageResolved: 'SELESAI',
     resolveDeductBtn: 'Tolak Selepas Masuk',
     resolveCountedBtn: 'Tandakan Disemak',
+    resolveCountedSupervisorOnly: 'Pengesahan penyelia (Owner / Oversee) diperlukan untuk tandakan disemak.',
 
     deviceSlotSection: 'Slot Peranti Pendamping',
     socialAppSection: 'Aplikasi Media Sosial Utama',
