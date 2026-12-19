@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { Linking } from 'react-native';
-import { buildJobTimelineCaption, buildOrderedJobAssets } from './jobLogic';
+import { buildJobTimelineCaption, buildOrderedJobAssets, buildPendingAnnouncementCaption } from './jobLogic';
 import type { LangCode, OverCamJob, SocialTarget } from './types';
 
 export async function savePhotosToGallery(uris: string[]): Promise<void> {
@@ -60,4 +60,29 @@ export async function shareOrderedJobBundle(input: {
   }
 
   return { batches: 1, copiedCaption: caption };
+}
+
+export async function sharePendingAnnouncement(input: {
+  job: OverCamJob;
+  stampLang: LangCode;
+  socialTarget: SocialTarget;
+}): Promise<string> {
+  const { job, stampLang, socialTarget } = input;
+  const caption = buildPendingAnnouncementCaption(job, stampLang);
+  await Clipboard.setStringAsync(caption).catch(() => {});
+  const encoded = encodeURIComponent(caption);
+  if (socialTarget === 'whatsapp' || socialTarget === 'whatsapp_business') {
+    await Linking.openURL(`https://wa.me/?text=${encoded}`).catch(() => {});
+  } else if (socialTarget === 'telegram') {
+    await Linking.openURL(`https://t.me/share/url?text=${encoded}`).catch(() => {});
+  } else if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    await navigator.share({ title: `${job.journalCode || job.jobRef} · PENDING`, text: caption }).catch(() => {});
+  }
+  return caption;
+}
+
+export async function shareTextReport(text: string, _title = 'OverCam Daily Report'): Promise<void> {
+  await Clipboard.setStringAsync(text).catch(() => {});
+  const encoded = encodeURIComponent(text);
+  await Linking.openURL(`https://wa.me/?text=${encoded}`).catch(() => {});
 }

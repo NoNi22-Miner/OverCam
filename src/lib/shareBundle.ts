@@ -1,9 +1,14 @@
 import * as Clipboard from 'expo-clipboard';
 import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
-import { Alert, Platform, Share as NativeShare } from 'react-native';
+import { Linking, Alert, Platform, Share as NativeShare } from 'react-native';
 import RNShare, { Social } from 'react-native-share';
-import { buildJobTimelineCaption, buildOrderedJobAssets, chunkPhotoBatch } from './jobLogic';
+import {
+  buildJobTimelineCaption,
+  buildOrderedJobAssets,
+  buildPendingAnnouncementCaption,
+  chunkPhotoBatch,
+} from './jobLogic';
 import type { LangCode, OverCamJob, SocialTarget } from './types';
 
 export async function savePhotosToGallery(uris: string[]): Promise<void> {
@@ -118,6 +123,48 @@ export async function shareOrderedJobBundle(input: {
   }
 
   return { batches: batches.length, copiedCaption: caption };
+}
+
+export async function sharePendingAnnouncement(input: {
+  job: OverCamJob;
+  stampLang: LangCode;
+  socialTarget: SocialTarget;
+}): Promise<string> {
+  const { job, stampLang, socialTarget } = input;
+  const caption = buildPendingAnnouncementCaption(job, stampLang);
+  await Clipboard.setStringAsync(caption).catch(() => {});
+
+  const social = mapSocialTarget(socialTarget);
+  try {
+    if (social && Platform.OS === 'android') {
+      await RNShare.shareSingle({
+        social,
+        message: caption,
+      });
+      return caption;
+    }
+  } catch {
+    // Fall back to deep link or native share sheet below
+  }
+
+  try {
+    if (socialTarget === 'whatsapp' || socialTarget === 'whatsapp_business') {
+      await Linking.openURL(`https://wa.me/?text=${encodeURIComponent(caption)}`);
+      return caption;
+    }
+    if (socialTarget === 'telegram') {
+      await Linking.openURL(`https://t.me/share/url?text=${encodeURIComponent(caption)}`);
+      return caption;
+    }
+  } catch {
+    // Fall back to OS share sheet
+  }
+
+  await NativeShare.share({
+    message: caption,
+    title: `${job.journalCode || job.jobRef} · PENDING`,
+  }).catch(() => {});
+  return caption;
 }
 
 export async function shareTextReport(text: string, title = 'OverCam Daily Report'): Promise<void> {

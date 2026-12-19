@@ -12,12 +12,14 @@ export type StampOverlayProps = {
   jobType: JobType;
   itemAction?: JobItemAction;
   customerName: string;
+  containerNumber?: string;
   truckPlate?: string;
   locationCode: string;
   toLocationCode?: string | null;
   capturedAt: string;
   actorName: string;
   jobRef: string;
+  photoCode?: string | null;
   note?: string;
   itemName?: string;
   gradeName?: string;
@@ -59,7 +61,14 @@ export function StampOverlay(props: StampOverlayProps) {
 
   const timeStr = formatClock(props.capturedAt);
   const dateStr = formatStampDate(props.capturedAt);
+  const containerSuffix = props.containerNumber?.trim() ? ` [${props.containerNumber.trim()}]` : '';
   const plateSuffix = props.truckPlate?.trim() ? ` (${props.truckPlate.trim()})` : '';
+  const rightMeta = [
+    cfg.show_staff ? props.actorName : '',
+    props.photoCode ? props.photoCode : cfg.show_ref ? props.jobRef : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <View style={[styles.card, props.compact && styles.cardCompact]}>
@@ -100,6 +109,7 @@ export function StampOverlay(props: StampOverlayProps) {
             <Text style={styles.labelMuted}>{L.stampCustomer}: </Text>
             <Text style={styles.boldWhite}>
               {props.customerName}
+              {containerSuffix}
               {plateSuffix}
             </Text>
           </Text>
@@ -127,16 +137,14 @@ export function StampOverlay(props: StampOverlayProps) {
         )}
       </View>
 
-      {/* Footer: Date · Location · Staff · Ref */}
+      {/* Footer: Date · Location · Staff · Unbroken Photo Code */}
       <View style={styles.footerRow}>
         <Text style={styles.footerText} numberOfLines={1}>
           {dateStr} · {timeStr}
           {cfg.show_location ? ` · ${props.locationCode}` : ''}
         </Text>
-        <Text style={styles.footerText} numberOfLines={1}>
-          {cfg.show_staff ? props.actorName : ''}
-          {cfg.show_staff && cfg.show_ref ? ' · ' : ''}
-          {cfg.show_ref ? props.jobRef : ''}
+        <Text style={[styles.footerText, { flexShrink: 1 }]} numberOfLines={1}>
+          {rightMeta}
         </Text>
       </View>
     </View>

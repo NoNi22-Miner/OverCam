@@ -39,6 +39,8 @@ export type Strings = {
   customerPlaceholder: string;
   plateLabel: string;
   platePlaceholder: string;
+  containerLabel: string;
+  containerPlaceholder: string;
   locationLabel: string;
   noteLabel: string;
   notePlaceholder: string;
@@ -64,6 +66,7 @@ export type Strings = {
   dailyBongkar: string;
   dailyDone: string;
   shareDailyReport: string;
+  sharePendingAnnouncement: string;
   adjustReview: string;
   finishPicBtn: string;
   overdueAlert: string;
@@ -89,6 +92,7 @@ export type Strings = {
 
   // Stamp & WhatsApp Labels (rendered in Team Stamp Language!)
   stampCustomer: string;
+  stampContainer: string;
   stampItem: string;
   stampGrade: string;
   stampQty: string;
@@ -96,6 +100,10 @@ export type Strings = {
   stampNote: string;
   stampBy: string;
   stampDuration: string;
+  waPendingTitle: string;
+  waTimeStart: string;
+  waNoItemsYet: string;
+  waJournalCode: string;
   waItemsLoaded: string;
   waItemsUnloaded: string;
   waSynced: string;
@@ -173,6 +181,8 @@ export const DICT: Record<LangCode, Strings> = {
     customerPlaceholder: 'e.g. PT Maju Jaya',
     plateLabel: 'Truck Plate / Bay',
     platePlaceholder: 'e.g. B 9231 XY',
+    containerLabel: 'Container Number (optional)',
+    containerPlaceholder: 'e.g. MSKU 123456-7',
     locationLabel: 'Location',
     noteLabel: 'Note / DO / SJ',
     notePlaceholder: 'Optional DO / SJ / remarks',
@@ -197,6 +207,7 @@ export const DICT: Record<LangCode, Strings> = {
     dailyBongkar: 'Unloading',
     dailyDone: 'Total Done',
     shareDailyReport: 'Share Daily Report',
+    sharePendingAnnouncement: 'Share Pending Notice',
     adjustReview: 'Adjust / Review',
     finishPicBtn: 'Finish Pic',
     overdueAlert: 'Overdue — check truck & finish!',
@@ -220,6 +231,7 @@ export const DICT: Record<LangCode, Strings> = {
     deletePendingJob: 'Discard Pending Job',
 
     stampCustomer: 'Customer',
+    stampContainer: 'Container',
     stampItem: 'Item',
     stampGrade: 'Grade',
     stampQty: 'Qty',
@@ -227,6 +239,10 @@ export const DICT: Record<LangCode, Strings> = {
     stampNote: 'Note',
     stampBy: 'By',
     stampDuration: 'Duration',
+    waPendingTitle: 'PENDING / NOT FINISHED',
+    waTimeStart: 'Time Start',
+    waNoItemsYet: 'No items snapped yet',
+    waJournalCode: 'Journal Code',
     waItemsLoaded: 'Items Loaded',
     waItemsUnloaded: 'Items Unloaded',
     waSynced: 'Synced to Stock Oversee',
@@ -301,6 +317,8 @@ export const DICT: Record<LangCode, Strings> = {
     customerPlaceholder: 'cth. PT Maju Jaya',
     plateLabel: 'Nopol Truk / Bay',
     platePlaceholder: 'cth. B 9231 XY',
+    containerLabel: 'No. Kontainer (opsional)',
+    containerPlaceholder: 'cth. MSKU 123456-7',
     locationLabel: 'Lokasi',
     noteLabel: 'Catatan / SJ / DO',
     notePlaceholder: 'Opsional SJ / DO / catatan',
@@ -325,6 +343,7 @@ export const DICT: Record<LangCode, Strings> = {
     dailyBongkar: 'Bongkar',
     dailyDone: 'Total Selesai',
     shareDailyReport: 'Bagikan Laporan Harian',
+    sharePendingAnnouncement: 'Kirim Info Pending',
     adjustReview: 'Edit / Cek',
     finishPicBtn: 'Foto Selesai',
     overdueAlert: 'Lewat batas waktu — cek truk & selesaikan!',
@@ -348,6 +367,7 @@ export const DICT: Record<LangCode, Strings> = {
     deletePendingJob: 'Hapus Pekerjaan Pending',
 
     stampCustomer: 'Customer',
+    stampContainer: 'Kontainer',
     stampItem: 'Barang',
     stampGrade: 'Grade',
     stampQty: 'Jml',
@@ -355,6 +375,10 @@ export const DICT: Record<LangCode, Strings> = {
     stampNote: 'Catatan',
     stampBy: 'Oleh',
     stampDuration: 'Durasi',
+    waPendingTitle: 'PENDING / BELUM SELESAI',
+    waTimeStart: 'Jam Mulai',
+    waNoItemsYet: 'Belum ada barang tercatat',
+    waJournalCode: 'Kode Jurnal',
     waItemsLoaded: 'Barang Dimuat',
     waItemsUnloaded: 'Barang Dibongkar',
     waSynced: 'Tersinkron ke Stock Oversee',
@@ -429,6 +453,8 @@ export const DICT: Record<LangCode, Strings> = {
     customerPlaceholder: 'cth. Syarikat Maju Sdn Bhd',
     plateLabel: 'No. Lori / Bay',
     platePlaceholder: 'cth. WXY 9231',
+    containerLabel: 'No. Kontena (pilihan)',
+    containerPlaceholder: 'cth. MSKU 123456-7',
     locationLabel: 'Lokasi',
     noteLabel: 'Nota / DO',
     notePlaceholder: 'Pilihan DO / catatan',
@@ -453,6 +479,7 @@ export const DICT: Record<LangCode, Strings> = {
     dailyBongkar: 'Bongkar',
     dailyDone: 'Jumlah Selesai',
     shareDailyReport: 'Kongsi Laporan Harian',
+    sharePendingAnnouncement: 'Kongsi Info Pending',
     adjustReview: 'Laras / Semak',
     finishPicBtn: 'Foto Tamat',
     overdueAlert: 'Melebihi masa — semak lori & tamatkan!',
@@ -476,6 +503,7 @@ export const DICT: Record<LangCode, Strings> = {
     deletePendingJob: 'Padam Kerja Pending',
 
     stampCustomer: 'Pelanggan',
+    stampContainer: 'Kontena',
     stampItem: 'Item',
     stampGrade: 'Gred',
     stampQty: 'Kuantiti',
@@ -483,6 +511,10 @@ export const DICT: Record<LangCode, Strings> = {
     stampNote: 'Nota',
     stampBy: 'Oleh',
     stampDuration: 'Tempoh',
+    waPendingTitle: 'PENDING / BELUM TAMAT',
+    waTimeStart: 'Masa Mula',
+    waNoItemsYet: 'Tiada item direkodkan lagi',
+    waJournalCode: 'Kod Jurnal',
     waItemsLoaded: 'Item Dimuat',
     waItemsUnloaded: 'Item Dibongkar',
     waSynced: 'Disegerakkan ke Stock Oversee',

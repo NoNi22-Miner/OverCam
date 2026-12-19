@@ -20,6 +20,8 @@ import { StampOverlay } from '../../components/StampOverlay';
 import { useAuth } from '../../lib/auth';
 import { tr } from '../../lib/i18n';
 import { pickImageFromStorage } from '../../lib/imageRead';
+import { effectiveJobJournalCode } from '../../lib/jobLogic';
+import { formatPhotoCode } from '../../lib/journalCode';
 import { useJobs } from '../../lib/jobsStore';
 import { matchProducts } from '../../lib/match';
 import type { JobItemAction, JobType, Product } from '../../lib/types';
@@ -56,6 +58,7 @@ export default function CameraScreen() {
   // Sub-Panel 1: Load / Unload (Start Job)
   const [jobType, setJobType] = useState<JobType>('MUAT');
   const [customerName, setCustomerName] = useState('');
+  const [containerNumber, setContainerNumber] = useState('');
   const [truckPlate, setTruckPlate] = useState('');
   const [note, setNote] = useState('');
   const [locationId, setLocationId] = useState<string>('');
@@ -185,6 +188,7 @@ export default function CameraScreen() {
         locationId: activeLoc.id,
         locationCode: activeLoc.code,
         customerName,
+        containerNumber,
         truckPlate,
         note,
         startPhoto: { rawUri: photo.rawUri, stampedUri: null, capturedAt: photo.capturedAt },
@@ -192,10 +196,14 @@ export default function CameraScreen() {
       setItemTargetJobId(job.id);
       setItemAction(job.jobType === 'BONGKAR' ? 'IN' : 'OUT');
       setCustomerName('');
+      setContainerNumber('');
       setTruckPlate('');
       setNote('');
       setSubPanel('item');
-      Alert.alert('Job Added to Pending', `${job.jobRef} · ${job.customerName}\nNow snap 1st Item photo or open Pending.`);
+      Alert.alert(
+        'Job Added to Pending',
+        `${job.journalCode || job.jobRef} · ${job.customerName}\nNow snap 1st Item photo or open Pending.`,
+      );
       return;
     }
 
@@ -445,6 +453,13 @@ export default function CameraScreen() {
                     ? activeItemJob!.customerName
                     : activeFinishJob!.customerName
               }
+              containerNumber={
+                subPanel === 'start'
+                  ? containerNumber
+                  : subPanel === 'item'
+                    ? activeItemJob!.containerNumber
+                    : activeFinishJob!.containerNumber
+              }
               truckPlate={
                 subPanel === 'start'
                   ? truckPlate
@@ -468,6 +483,19 @@ export default function CameraScreen() {
                   : subPanel === 'item'
                     ? `${activeItemJob!.jobRef}-#${activeItemJob!.items.length + 1}`
                     : activeFinishJob!.jobRef
+              }
+              photoCode={
+                subPanel === 'start'
+                  ? undefined
+                  : subPanel === 'item'
+                    ? formatPhotoCode(
+                        effectiveJobJournalCode(activeItemJob!),
+                        activeItemJob!.items.length + 2,
+                      )
+                    : formatPhotoCode(
+                        effectiveJobJournalCode(activeFinishJob!),
+                        activeFinishJob!.items.length + 2,
+                      )
               }
               itemName={selectedProduct?.name}
               gradeName={gradeName}
@@ -530,6 +558,15 @@ export default function CameraScreen() {
               style={styles.input}
             />
 
+            <TextInput
+              value={containerNumber}
+              onChangeText={setContainerNumber}
+              placeholder={L.containerPlaceholder}
+              placeholderTextColor="#94A3B8"
+              autoCapitalize="characters"
+              style={styles.input}
+            />
+
             <View style={styles.row2}>
               <TextInput
                 value={truckPlate}
@@ -579,7 +616,8 @@ export default function CameraScreen() {
                       style={[styles.smallChip, activeItemJob.id === j.id && styles.smallChipActive]}
                     >
                       <Text style={[styles.smallChipText, activeItemJob.id === j.id && styles.smallChipTextActive]}>
-                        {j.jobType} · {j.customerName} ({j.items.length})
+                        {j.jobType} · {j.customerName}
+                        {j.containerNumber?.trim() ? ` [${j.containerNumber.trim()}]` : ''} ({j.items.length})
                       </Text>
                     </Pressable>
                   ))}
@@ -659,6 +697,8 @@ export default function CameraScreen() {
               pendingJobs.map((j) => {
                 const selected = finishTargetJobId === j.id;
                 const mins = Math.max(0, Math.round((Date.now() - new Date(j.createdAt).getTime()) / 60000));
+                const jCode = effectiveJobJournalCode(j);
+                const ctr = j.containerNumber?.trim() ? ` [${j.containerNumber.trim()}]` : '';
                 return (
                   <Pressable
                     key={j.id}
@@ -667,10 +707,11 @@ export default function CameraScreen() {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.truckTitle}>
-                        [{j.jobType}] {j.customerName} {j.truckPlate ? `(${j.truckPlate})` : ''}
+                        [{j.jobType}] {j.customerName}
+                        {ctr} {j.truckPlate ? `(${j.truckPlate})` : ''}
                       </Text>
                       <Text style={styles.truckMeta}>
-                        {j.jobRef} · {j.items.length} item(s) · {mins}m · {j.locationCode}
+                        {jCode} · {j.items.length} item(s) · {mins}m · {j.locationCode}
                       </Text>
                     </View>
                     <Ionicons

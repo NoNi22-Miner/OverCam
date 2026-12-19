@@ -94,8 +94,12 @@ export type JobPhoto = {
   stampedUri: string | null;
   /** Real capture ISO timestamp — locked and non-tamperable. */
   capturedAt: string;
+  /** Unbroken searchable photo code, e.g. DJ261219STF0201P01. */
+  photoCode?: string | null;
   /** Uploaded Google Drive file link once backed up. */
   driveUrl?: string | null;
+  /** Google Drive file ID once backed up. */
+  driveFileId?: string | null;
 };
 
 export type JobItemAction = 'OUT' | 'TRANSFER' | 'IN';
@@ -126,11 +130,15 @@ export type JobItemLine = {
 export type OverCamJob = {
   id: string;
   jobRef: string;
+  /** Unbroken Staff-ID daily job code, e.g. DJ261219STF0201 or DJ261219STF02W7A01. */
+  journalCode?: string | null;
   jobType: JobType;
   status: JobStatus;
   locationId: string;
   locationCode: string;
   customerName: string;
+  /** Optional shipping container number (e.g. MSKU1234567). */
+  containerNumber?: string;
   truckPlate: string;
   note: string;
   actorId: string;
@@ -157,8 +165,10 @@ export type StockShortageRow = {
   product_id: string;
   grade_id: string | null;
   job_ref: string;
+  journal_code?: string | null;
   kind: 'OUT' | 'TRANSFER';
   customer_name: string;
+  container_number?: string | null;
   truck_plate: string | null;
   requested_qty: number;
   deducted_qty: number;

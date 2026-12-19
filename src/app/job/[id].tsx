@@ -24,10 +24,16 @@ import { StampOverlay } from '../../components/StampOverlay';
 import { stockAtLocation } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { tr } from '../../lib/i18n';
-import { buildJobTimelineCaption, formatClock, formatQty } from '../../lib/jobLogic';
+import {
+  buildJobTimelineCaption,
+  effectiveJobJournalCode,
+  formatClock,
+  formatQty,
+} from '../../lib/jobLogic';
 import { pickImageFromStorage } from '../../lib/imageRead';
+import { formatPhotoCode } from '../../lib/journalCode';
 import { useJobs } from '../../lib/jobsStore';
-import { savePhotosToGallery, shareOrderedJobBundle } from '../../lib/shareBundle';
+import { savePhotosToGallery, shareOrderedJobBundle, sharePendingAnnouncement } from '../../lib/shareBundle';
 import type { Product, StockRow } from '../../lib/types';
 
 type RetakeTarget = { kind: 'start' } | { kind: 'finish' } | { kind: 'item'; itemId: string };
@@ -52,6 +58,7 @@ export default function JobDetailScreen() {
     deletePendingItem,
     swapPendingPhoto,
     discardPendingJob,
+    syncPendingAnnouncement,
     setStampedPhotosAndFinish,
   } = useJobs();
 
@@ -86,6 +93,7 @@ export default function JobDetailScreen() {
   }
 
   const locked = job.status === 'finished';
+  const jCode = effectiveJobJournalCode(job);
   const captionPreview = buildJobTimelineCaption(
     job,
     stampLang,
@@ -126,6 +134,21 @@ export default function JobDetailScreen() {
       setRetakeTarget(null);
     } catch (err) {
       Alert.alert('Camera Error', err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function onSharePendingNotice() {
+    if (!job || locked || busy) return;
+    setBusy(true);
+    try {
+      syncPendingAnnouncement(job.id).catch(() => {});
+      await sharePendingAnnouncement({
+        job,
+        stampLang,
+        socialTarget: prefs.socialTarget,
+      });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -209,7 +232,7 @@ export default function JobDetailScreen() {
           <Text style={styles.backText}>←</Text>
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>
-          {job.jobRef} · {job.jobType} {locked ? '🔒' : ''}
+          {jCode} · {job.jobType} {locked ? '🔒' : ''}
         </Text>
         <View style={{ width: 32 }} />
       </View>
@@ -221,13 +244,23 @@ export default function JobDetailScreen() {
           </Text>
         </View>
 
-        {/* Customer Name, Plate & Note (Editable while Pending, Strictly Read-Only once Finished) */}
+        {/* Customer Name, Container, Plate & Note (Editable while Pending, Strictly Read-Only once Finished) */}
         <View style={styles.card}>
           <Text style={styles.fieldLabel}>{L.customerLabel}</Text>
           <TextInput
             value={job.customerName}
             editable={!locked}
             onChangeText={(v) => adjustPendingJob(job.id, { customerName: v })}
+            style={[styles.input, locked && styles.inputLocked]}
+          />
+          <Text style={styles.fieldLabel}>{L.containerLabel}</Text>
+          <TextInput
+            value={job.containerNumber ?? ''}
+            editable={!locked}
+            placeholder={L.containerPlaceholder}
+            placeholderTextColor="#94A3B8"
+            autoCapitalize="characters"
+            onChangeText={(v) => adjustPendingJob(job.id, { containerNumber: v })}
             style={[styles.input, locked && styles.inputLocked]}
           />
           <View style={styles.row2}>
@@ -262,7 +295,7 @@ export default function JobDetailScreen() {
           <View style={styles.photoCardHead}>
             <Text style={styles.photoTitle}>
               1. {job.jobType === 'MUAT' ? L.beginMuat : L.beginBongkar} ·{' '}
-              {formatClock(job.startPhoto.capturedAt)}
+              {formatClock(job.startPhoto.capturedAt)} · {job.startPhoto.photoCode || formatPhotoCode(jCode, 1)}
             </Text>
             {!locked && (
               <Pressable onPress={() => setRetakeTarget({ kind: 'start' })} style={styles.smallBtn}>
@@ -291,11 +324,13 @@ export default function JobDetailScreen() {
                   kind="start"
                   jobType={job.jobType}
                   customerName={job.customerName}
+                  containerNumber={job.containerNumber}
                   truckPlate={job.truckPlate}
                   locationCode={job.locationCode}
                   capturedAt={job.startPhoto.capturedAt}
                   actorName={job.actorName}
                   jobRef={job.jobRef}
+                  photoCode={job.startPhoto.photoCode || formatPhotoCode(jCode, 1)}
                   compact
                 />
               </View>
@@ -304,94 +339,99 @@ export default function JobDetailScreen() {
         </View>
 
         {/* 2. Single-Item Pics */}
-        {job.items.map((it, idx) => (
-          <View key={it.id} style={styles.photoCard}>
-            <View style={styles.photoCardHead}>
-              <Text style={styles.photoTitle}>
-                2.{idx + 1} {it.action} · {formatClock(it.photo.capturedAt)}
-              </Text>
-              {!locked && (
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <Pressable
-                    onPress={() => setRetakeTarget({ kind: 'item', itemId: it.id })}
-                    style={styles.smallBtn}
+        {job.items.map((it, idx) => {
+          const itemPhotoCode = it.photo.photoCode || formatPhotoCode(jCode, idx + 2);
+          return (
+            <View key={it.id} style={styles.photoCard}>
+              <View style={styles.photoCardHead}>
+                <Text style={styles.photoTitle}>
+                  2.{idx + 1} {it.action} · {formatClock(it.photo.capturedAt)} · {itemPhotoCode}
+                </Text>
+                {!locked && (
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <Pressable
+                      onPress={() => setRetakeTarget({ kind: 'item', itemId: it.id })}
+                      style={styles.smallBtn}
+                    >
+                      <Text style={styles.smallBtnText}>🔄 {L.retakePhoto}</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => deletePendingItem(job.id, it.id)}
+                      style={[styles.smallBtn, { borderColor: '#FCA5A5' }]}
+                    >
+                      <Text style={[styles.smallBtnText, { color: '#DC2626' }]}>✕</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+              <View style={styles.photoPreviewBox}>
+                <Image
+                  source={{ uri: it.photo.stampedUri || it.photo.rawUri }}
+                  style={styles.photoImg}
+                  resizeMode="cover"
+                />
+                {!it.photo.stampedUri && (
+                  <View
+                    style={[
+                      styles.previewStampPos,
+                      stampConfig.position === 'top' ? { top: 8 } : { bottom: 8 },
+                    ]}
                   >
-                    <Text style={styles.smallBtnText}>🔄 {L.retakePhoto}</Text>
-                  </Pressable>
+                    <StampOverlay
+                      ptName={effectivePtName}
+                      logoBase64={brand?.logo}
+                      stampLang={stampLang}
+                      stampConfig={stampConfig}
+                      kind="item"
+                      jobType={job.jobType}
+                      itemAction={it.action}
+                      customerName={job.customerName}
+                      containerNumber={job.containerNumber}
+                      truckPlate={job.truckPlate}
+                      locationCode={it.fromLocationCode}
+                      toLocationCode={it.toLocationCode}
+                      capturedAt={it.photo.capturedAt}
+                      actorName={job.actorName}
+                      jobRef={`${job.jobRef}-#${idx + 1}`}
+                      photoCode={itemPhotoCode}
+                      itemName={it.productName}
+                      gradeName={it.gradeName}
+                      qty={it.qty}
+                      unit={it.unit}
+                      compact
+                    />
+                  </View>
+                )}
+              </View>
+
+              {!locked ? (
+                <View style={styles.itemEditRow}>
                   <Pressable
-                    onPress={() => deletePendingItem(job.id, it.id)}
-                    style={[styles.smallBtn, { borderColor: '#FCA5A5' }]}
+                    onPress={() => setEditItemProductId(it.id)}
+                    style={[styles.input, { flex: 1 }]}
                   >
-                    <Text style={[styles.smallBtnText, { color: '#DC2626' }]}>✕</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }} numberOfLines={1}>
+                      {it.productName}
+                    </Text>
                   </Pressable>
-                </View>
-              )}
-            </View>
-            <View style={styles.photoPreviewBox}>
-              <Image
-                source={{ uri: it.photo.stampedUri || it.photo.rawUri }}
-                style={styles.photoImg}
-                resizeMode="cover"
-              />
-              {!it.photo.stampedUri && (
-                <View
-                  style={[
-                    styles.previewStampPos,
-                    stampConfig.position === 'top' ? { top: 8 } : { bottom: 8 },
-                  ]}
-                >
-                  <StampOverlay
-                    ptName={effectivePtName}
-                    logoBase64={brand?.logo}
-                    stampLang={stampLang}
-                    stampConfig={stampConfig}
-                    kind="item"
-                    jobType={job.jobType}
-                    itemAction={it.action}
-                    customerName={job.customerName}
-                    truckPlate={job.truckPlate}
-                    locationCode={it.fromLocationCode}
-                    toLocationCode={it.toLocationCode}
-                    capturedAt={it.photo.capturedAt}
-                    actorName={job.actorName}
-                    jobRef={`${job.jobRef}-#${idx + 1}`}
-                    itemName={it.productName}
-                    gradeName={it.gradeName}
-                    qty={it.qty}
-                    unit={it.unit}
-                    compact
+                  <TextInput
+                    value={String(it.qty)}
+                    keyboardType="decimal-pad"
+                    onChangeText={(v) => adjustPendingItem(job.id, it.id, { qty: Number(v) || 1 })}
+                    style={[styles.input, { width: 70, textAlign: 'center', fontWeight: '800' }]}
                   />
                 </View>
+              ) : (
+                <View style={styles.lockedItemFoot}>
+                  <Text style={styles.meta}>
+                    {it.productName} · {it.gradeName} · {formatQty(it.qty)} {it.unit} ({itemPhotoCode})
+                    {it.missingQty && it.missingQty > 0 ? ` · ⚠️ Missing ${formatQty(it.missingQty)}` : ''}
+                  </Text>
+                </View>
               )}
             </View>
-
-            {!locked ? (
-              <View style={styles.itemEditRow}>
-                <Pressable
-                  onPress={() => setEditItemProductId(it.id)}
-                  style={[styles.input, { flex: 1 }]}
-                >
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }} numberOfLines={1}>
-                    {it.productName}
-                  </Text>
-                </Pressable>
-                <TextInput
-                  value={String(it.qty)}
-                  keyboardType="decimal-pad"
-                  onChangeText={(v) => adjustPendingItem(job.id, it.id, { qty: Number(v) || 1 })}
-                  style={[styles.input, { width: 70, textAlign: 'center', fontWeight: '800' }]}
-                />
-              </View>
-            ) : (
-              <View style={styles.lockedItemFoot}>
-                <Text style={styles.meta}>
-                  {it.productName} · {it.gradeName} · {formatQty(it.qty)} {it.unit}
-                  {it.missingQty && it.missingQty > 0 ? ` · ⚠️ Missing ${formatQty(it.missingQty)}` : ''}
-                </Text>
-              </View>
-            )}
-          </View>
-        ))}
+          );
+        })}
 
         {!locked && (
           <Pressable
@@ -407,7 +447,9 @@ export default function JobDetailScreen() {
           <View style={styles.photoCardHead}>
             <Text style={styles.photoTitle}>
               3. {job.jobType === 'MUAT' ? L.finishMuat : L.finishBongkar}
-              {job.finishPhoto ? ` · ${formatClock(job.finishPhoto.capturedAt)}` : ''}
+              {job.finishPhoto
+                ? ` · ${formatClock(job.finishPhoto.capturedAt)} · ${job.finishPhoto.photoCode || formatPhotoCode(jCode, job.items.length + 2)}`
+                : ''}
             </Text>
             {!locked && (
               <Pressable onPress={() => setRetakeTarget({ kind: 'finish' })} style={styles.smallBtn}>
@@ -439,11 +481,13 @@ export default function JobDetailScreen() {
                     kind="finish"
                     jobType={job.jobType}
                     customerName={job.customerName}
+                    containerNumber={job.containerNumber}
                     truckPlate={job.truckPlate}
                     locationCode={job.locationCode}
                     capturedAt={job.finishPhoto.capturedAt}
                     actorName={job.actorName}
                     jobRef={job.jobRef}
+                    photoCode={job.finishPhoto.photoCode || formatPhotoCode(jCode, job.items.length + 2)}
                     compact
                   />
                 </View>
@@ -491,6 +535,15 @@ export default function JobDetailScreen() {
           </Pressable>
         ) : (
           <>
+            <Pressable
+              disabled={busy}
+              onPress={onSharePendingNotice}
+              style={[styles.outlineBtn, { borderColor: '#D97706', backgroundColor: '#FFFBEB' }]}
+            >
+              <Text style={[styles.outlineBtnText, { color: '#B45309' }]}>
+                ⏳ {L.sharePendingAnnouncement}
+              </Text>
+            </Pressable>
             <Pressable disabled={busy} onPress={onFinishAndSend} style={styles.primaryBtn}>
               <Text style={styles.primaryBtnText}>
                 {busy ? 'Rendering & Syncing...' : `🔒 ${online ? L.finishLockSend : L.finishLockQueue}`}

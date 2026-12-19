@@ -127,12 +127,14 @@ export const StampBatchRenderer = forwardRef<StampBatchRendererHandle>((_, ref) 
             jobType={job.jobType}
             itemAction={asset.item?.action}
             customerName={job.customerName}
+            containerNumber={job.containerNumber}
             truckPlate={job.truckPlate}
             locationCode={asset.item?.fromLocationCode ?? job.locationCode}
             toLocationCode={asset.item?.toLocationCode}
             capturedAt={asset.photo.capturedAt}
             actorName={job.actorName}
             jobRef={asset.role === 'item' ? `${job.jobRef}-#${asset.index - 1}` : job.jobRef}
+            photoCode={asset.photoCode}
             note={job.note}
             itemName={asset.item?.productName}
             gradeName={asset.item?.gradeName}

@@ -6,18 +6,27 @@ import { useAuth } from '../../lib/auth';
 import { tr } from '../../lib/i18n';
 import {
   buildDailyReportCaption,
+  effectiveJobJournalCode,
   formatClock,
   formatStampDate,
   isSameLocalDay,
 } from '../../lib/jobLogic';
 import { useJobs } from '../../lib/jobsStore';
-import { shareTextReport } from '../../lib/shareBundle';
+import { sharePendingAnnouncement, shareTextReport } from '../../lib/shareBundle';
+import type { OverCamJob } from '../../lib/types';
 
 const TIMER_PRESETS = [15, 30, 45, 60];
 
 export default function PendingAndDailyJobsScreen() {
   const { prefs, stampLang, online } = useAuth();
-  const { pendingJobs, finishedJobs, syncing, adjustPendingJob, syncAllPendingFinished } = useJobs();
+  const {
+    pendingJobs,
+    finishedJobs,
+    syncing,
+    adjustPendingJob,
+    syncPendingAnnouncement,
+    syncAllPendingFinished,
+  } = useJobs();
   const L = tr(prefs.uiLang);
   const router = useRouter();
   const [nowMs, setNowMs] = useState(Date.now());
@@ -41,6 +50,11 @@ export default function PendingAndDailyJobsScreen() {
   async function onShareDailyReport() {
     const caption = buildDailyReportCaption(finishedToday, stampLang, formatStampDate(todayIso));
     await shareTextReport(caption, `OverCam Daily Report (${formatStampDate(todayIso)})`);
+  }
+
+  async function onSharePendingNotice(job: OverCamJob) {
+    syncPendingAnnouncement(job.id).catch(() => {});
+    await sharePendingAnnouncement({ job, stampLang, socialTarget: prefs.socialTarget });
   }
 
   return (
@@ -89,6 +103,8 @@ export default function PendingAndDailyJobsScreen() {
             );
             const isOverdue = elapsedMin >= job.reminderMinutes;
             const isMuat = job.jobType === 'MUAT';
+            const jCode = effectiveJobJournalCode(job);
+            const ctr = job.containerNumber?.trim() ? ` [${job.containerNumber.trim()}]` : '';
             return (
               <View key={job.id} style={[styles.card, isOverdue && styles.cardOverdue]}>
                 <View style={styles.rowBetween}>
@@ -105,10 +121,11 @@ export default function PendingAndDailyJobsScreen() {
                 {isOverdue && <Text style={styles.overdueText}>🔔 {L.overdueAlert}</Text>}
 
                 <Text style={styles.custName}>
-                  {job.customerName} {job.truckPlate ? `(${job.truckPlate})` : ''}
+                  {job.customerName}
+                  {ctr} {job.truckPlate ? `(${job.truckPlate})` : ''}
                 </Text>
                 <Text style={styles.meta}>
-                  {job.jobRef} · Start {formatClock(job.startPhoto.capturedAt)} · {job.items.length} item(s) ·{' '}
+                  {jCode} · Start {formatClock(job.startPhoto.capturedAt)} · {job.items.length} item(s) ·{' '}
                   {job.finishPhoto ? '✓ Finish Pic Ready' : '○ Needs Finish Pic'}
                 </Text>
 
@@ -133,6 +150,14 @@ export default function PendingAndDailyJobsScreen() {
                 <View style={styles.actionRow}>
                   <Pressable onPress={() => router.push(`/job/${job.id}`)} style={styles.outlineBtn}>
                     <Text style={styles.outlineBtnText}>✏️ {L.adjustReview}</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => onSharePendingNotice(job)}
+                    style={[styles.outlineBtn, { borderColor: '#D97706' }]}
+                  >
+                    <Text style={[styles.outlineBtnText, { color: '#B45309' }]}>
+                      ⏳ {L.sharePendingAnnouncement}
+                    </Text>
                   </Pressable>
                   <Pressable
                     onPress={() =>
@@ -180,33 +205,38 @@ export default function PendingAndDailyJobsScreen() {
             <Text style={styles.emptyText}>{L.noFinishedToday}</Text>
           </View>
         ) : (
-          finishedToday.map((job) => (
-            <Pressable key={job.id} onPress={() => router.push(`/job/${job.id}`)} style={styles.doneCard}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.doneCust} numberOfLines={1}>
-                  🔒 {job.customerName} {job.truckPlate ? `(${job.truckPlate})` : ''}
-                </Text>
-                <Text style={styles.doneTime}>
-                  {formatClock(job.startPhoto.capturedAt)}–
-                  {job.finishPhoto ? formatClock(job.finishPhoto.capturedAt) : '--:--'}
-                </Text>
-              </View>
-              <View style={styles.rowBetween}>
-                <Text style={styles.meta}>
-                  {job.jobType} · {job.items.length} item(s) · {job.jobRef}
-                </Text>
-                <Text
-                  style={[
-                    styles.statusTag,
-                    { color: job.syncStatus === 'synced' ? '#15803D' : '#B45309' },
-                  ]}
-                >
-                  {job.syncStatus === 'synced' ? '✓ Synced' : '⏳ Queued'}
-                  {job.driveStatus === 'uploaded' ? ' · ☁️ Drive' : ''}
-                </Text>
-              </View>
-            </Pressable>
-          ))
+          finishedToday.map((job) => {
+            const jCode = effectiveJobJournalCode(job);
+            const ctr = job.containerNumber?.trim() ? ` [${job.containerNumber.trim()}]` : '';
+            return (
+              <Pressable key={job.id} onPress={() => router.push(`/job/${job.id}`)} style={styles.doneCard}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.doneCust} numberOfLines={1}>
+                    🔒 {job.customerName}
+                    {ctr} {job.truckPlate ? `(${job.truckPlate})` : ''}
+                  </Text>
+                  <Text style={styles.doneTime}>
+                    {formatClock(job.startPhoto.capturedAt)}–
+                    {job.finishPhoto ? formatClock(job.finishPhoto.capturedAt) : '--:--'}
+                  </Text>
+                </View>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.meta}>
+                    {job.jobType} · {job.items.length} item(s) · {jCode}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.statusTag,
+                      { color: job.syncStatus === 'synced' ? '#15803D' : '#B45309' },
+                    ]}
+                  >
+                    {job.syncStatus === 'synced' ? '✓ Synced' : '⏳ Queued'}
+                    {job.driveStatus === 'uploaded' ? ' · ☁️ Drive' : ''}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })
         )}
       </ScrollView>
     </SafeAreaView>
