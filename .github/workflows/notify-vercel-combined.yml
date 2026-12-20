@@ -1,0 +1,44 @@
+# Notifies NoNi22-Miner/Stock-Overseee to rebuild and redeploy the merged Vercel site
+# whenever OverCam main updates. Requires optional repo secret CROSS_REPO_DISPATCH_PAT
+# (a fine-grained PAT with Actions/Contents repository_dispatch write access on Stock-Overseee).
+name: Notify Combined Vercel Deploy
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'assets/**'
+      - 'scripts/**'
+      - 'app.json'
+      - 'app.config.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+      - '.github/workflows/notify-vercel-combined.yml'
+  workflow_dispatch:
+
+jobs:
+  dispatch-combined-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HAS_DISPATCH_PAT: ${{ secrets.CROSS_REPO_DISPATCH_PAT != '' }}
+    steps:
+      - name: Skip if CROSS_REPO_DISPATCH_PAT is not configured
+        if: ${{ env.HAS_DISPATCH_PAT != 'true' }}
+        run: |
+          echo "::notice::CROSS_REPO_DISPATCH_PAT secret is not set on OverCam. Combined Vercel workflow in Stock-Overseee was not triggered automatically (you can still trigger it manually or add CROSS_REPO_DISPATCH_PAT)."
+
+      - name: Trigger Stock-Overseee Combined Vercel workflow
+        if: ${{ env.HAS_DISPATCH_PAT == 'true' }}
+        env:
+          DISPATCH_PAT: ${{ secrets.CROSS_REPO_DISPATCH_PAT }}
+        run: |
+          curl -fsS --fail-with-body \
+            -X POST "https://api.github.com/repos/NoNi22-Miner/Stock-Overseee/dispatches" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $DISPATCH_PAT" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -d "{\"event_type\":\"overcam-updated\",\"client_payload\":{\"sha\":\"$GITHUB_SHA\",\"ref\":\"$GITHUB_REF_NAME\"}}"

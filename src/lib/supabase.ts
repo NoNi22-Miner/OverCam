@@ -13,6 +13,7 @@ if (!url || !key) {
 export const supabase = createClient(url, key, {
   auth: {
     storage: Platform.OS === 'web' ? undefined : AsyncStorage,
+    storageKey: 'sb-overcam-auth',
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
