@@ -8,10 +8,12 @@ import { tr } from './i18n';
 import {
   formatDrivePhotoFilename,
   formatPhotoCode,
+  formatRevisedName,
+  formatRevisionCode,
   sanitizeAlnumUpper,
   type JournalDirection,
 } from './journalCode';
-import type { JobItemLine, JobPhoto, JobType, LangCode, OverCamJob } from './types';
+import type { JobItemLine, JobPhoto, JobType, LangCode, OverCamJob, ReviseOvercamResult } from './types';
 
 export function assertPendingJob(job: OverCamJob): void {
   if (job.status === 'finished') {
@@ -251,7 +253,7 @@ export function buildOrderedJobAssets(job: OverCamJob): OrderedJobAsset[] {
 
   for (let i = 0; i < normalized.items.length; i++) {
     const it = normalized.items[i];
-    const itemCode = it.photo.photoCode || formatPhotoCode(effectiveJobJournalCode(normalized), idx);
+    const itemCode = it.revCode || it.photo.photoCode || formatPhotoCode(effectiveJobJournalCode(normalized), idx);
     assets.push({
       index: idx,
       role: 'item',
@@ -266,6 +268,7 @@ export function buildOrderedJobAssets(job: OverCamJob): OrderedJobAsset[] {
         itemOrPhase: it.productCode || it.productName,
         qty: it.qty,
         unit: it.unit,
+        revNo: it.revCount,
       }),
       photo: it.photo,
       item: it,
@@ -363,11 +366,15 @@ export function buildJobTimelineCaption(job: OverCamJob, stampLang: LangCode, on
   if (normalized.items.length > 0) {
     lines.push(`${isMuat ? L.waItemsLoaded : L.waItemsUnloaded}:`);
     normalized.items.forEach((it, idx) => {
-      const itemCode = it.photo.photoCode || formatPhotoCode(code, idx + 2);
+      const itemCode = it.revCode || it.photo.photoCode || formatPhotoCode(code, idx + 2);
       const route = it.action === 'TRANSFER' && it.toLocationCode ? ` [${it.fromLocationCode}→${it.toLocationCode}]` : '';
       const gradeSuffix = it.structured && it.gradeName ? ` (${L.stampGrade} ${it.gradeName})` : '';
+      const displayName =
+        it.revCount && it.revCount > 0 && !/\[REV\d+\]$/i.test(it.productName)
+          ? formatRevisedName(it.productName, it.revCount)
+          : it.productName;
       lines.push(
-        `${idx + 1}. ${normalized.customerName} = ${it.productName}${gradeSuffix} = ${formatQty(it.qty)} ${it.unit}${route} (${itemCode})`,
+        `${idx + 1}. ${normalized.customerName} = ${displayName}${gradeSuffix} = ${formatQty(it.qty)} ${it.unit}${route} (${itemCode})`,
       );
     });
   }
@@ -390,6 +397,10 @@ export function buildJobTimelineCaption(job: OverCamJob, stampLang: LangCode, on
   }
 
   if (normalized.note.trim()) lines.push(`${L.stampNote}: ${normalized.note.trim()}`);
+  if (normalized.revCount && normalized.revCount > 0) {
+    const revTag = normalized.lastRevCode || formatRevisionCode(code, normalized.revCount);
+    lines.push(`📝 [REV${normalized.revCount}] ${revTag}${normalized.lastRevReason ? ` · ${normalized.lastRevReason}` : ''}`);
+  }
   lines.push(
     `${L.waJournalCode}: ${code} · Ref: ${normalized.jobRef} · ${onlineSynced ? `✅ ${L.waSynced}` : `⏳ ${L.waQueued}`}`,
   );
@@ -413,11 +424,80 @@ export function buildDailyReportCaption(jobs: OverCamJob[], stampLang: LangCode,
     const ctr = j.containerNumber?.trim() ? ` [${j.containerNumber.trim()}]` : '';
     const plate = j.truckPlate.trim() ? ` (${j.truckPlate.trim()})` : '';
     const code = effectiveJobJournalCode(j);
+    const revBadge = j.revCount && j.revCount > 0 ? ` [REV${j.revCount}${j.lastRevCode ? `:${j.lastRevCode}` : ''}]` : '';
     lines.push(
-      `${idx + 1}. [${j.jobType}] ${j.customerName}${ctr}${plate} · ${startClock}–${endClock} · ${j.items.length} item(s) · ${code}`,
+      `${idx + 1}. [${j.jobType}] ${j.customerName}${ctr}${plate}${revBadge} · ${startClock}–${endClock} · ${j.items.length} item(s) · ${code}`,
     );
   });
   return lines.join('\n');
+}
+
+/** Applies a confirmed server notarized revision onto the cached finished OverCam job without unlocking it. */
+export function applyLocalJobRevision(
+  job: OverCamJob,
+  res: ReviseOvercamResult,
+  patch: {
+    itemId?: string | null;
+    reason: string;
+    newProductId?: string | null;
+    newProductCode?: string | null;
+    newGradeId?: string | null;
+    newGradeName?: string | null;
+    newNote?: string | null;
+  },
+): OverCamJob {
+  const nextItems = job.items.map((it) => {
+    if (!patch.itemId || (it.id !== patch.itemId && it.clientId !== patch.itemId)) return it;
+    const revNo = res.item_rev_count > 0 ? res.item_rev_count : (it.revCount ?? 0) + 1;
+    const origPhotoCode = it.origPhotoCode ?? it.photo.photoCode ?? res.orig_photo_code ?? null;
+    const origProductName = it.origProductName ?? it.productName;
+    const origQty = it.origQty ?? it.qty;
+    const revCode = res.rev_code || formatRevisionCode(origPhotoCode || effectiveJobJournalCode(job), revNo);
+    const revisedName = res.revised_item_name || formatRevisedName(it.productName, revNo);
+    const nextHistory = [
+      ...(it.revisions ?? []),
+      {
+        rev_no: revNo,
+        rev_code: revCode,
+        rev_name: revisedName,
+        reason: patch.reason.trim(),
+        actor_name: res.actor_name,
+        is_web: res.is_web,
+        created_at: res.created_at,
+      },
+    ];
+    return {
+      ...it,
+      productId: patch.newProductId ?? it.productId,
+      productName: revisedName,
+      productCode: patch.newProductCode ?? it.productCode,
+      unit: res.unit ?? it.unit,
+      gradeId: patch.newGradeId !== undefined ? patch.newGradeId : it.gradeId,
+      gradeName: patch.newGradeName ?? it.gradeName,
+      qty: res.qty != null ? res.qty : it.qty,
+      revCount: revNo,
+      revCode,
+      origProductName,
+      origQty,
+      origPhotoCode,
+      revisions: nextHistory,
+    };
+  });
+
+  return {
+    ...job,
+    customerName: res.customer_name || job.customerName,
+    containerNumber: res.container_number !== undefined ? (res.container_number ?? undefined) : job.containerNumber,
+    truckPlate: res.truck_plate !== undefined ? (res.truck_plate ?? '') : job.truckPlate,
+    note: patch.newNote !== undefined ? (patch.newNote ?? '') : job.note,
+    items: nextItems,
+    revCount: res.job_rev_count > 0 ? res.job_rev_count : (job.revCount ?? 0) + 1,
+    lastRevCode: res.rev_code,
+    lastRevReason: patch.reason.trim(),
+    lastRevAt: res.created_at,
+    lastRevBy: res.actor_name,
+    driveFolderUrl: res.drive_folder_url ?? job.driveFolderUrl,
+  };
 }
 
 export function isSameLocalDay(isoA: string, isoB: string): boolean {

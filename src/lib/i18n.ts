@@ -89,6 +89,15 @@ export type Strings = {
   missingPreviewTitle: string;
   captionCopiedHint: string;
   deletePendingJob: string;
+  reviseLockedBtn: string;
+  revOwnerOverseeOnly: string;
+  revReasonLabel: string;
+  revReasonPlaceholder: string;
+  revTargetLabel: string;
+  revSubmitBtn: string;
+  revHistoryTitle: string;
+  revStockDeltaHint: string;
+  revSuccessMsg: string;
 
   // Stamp & WhatsApp Labels (rendered in Team Stamp Language!)
   stampCustomer: string;
@@ -230,6 +239,15 @@ export const DICT: Record<LangCode, Strings> = {
     missingPreviewTitle: 'Minus-Stock Protection Preview',
     captionCopiedHint: 'Timeline list copied to clipboard — paste if WhatsApp leaves caption blank.',
     deletePendingJob: 'Discard Pending Job',
+    reviseLockedBtn: 'Create Notarized Revision (Rev)',
+    revOwnerOverseeOnly: 'Owner or Oversee can issue a notarized Rev while keeping original proofs intact.',
+    revReasonLabel: 'Revision Reason (required for audit)',
+    revReasonPlaceholder: 'e.g. Wrong qty counted on truck (10 -> 8), fixed with QC check',
+    revTargetLabel: 'Target to Revise',
+    revSubmitBtn: 'Notarize Rev & Adjust Stock',
+    revHistoryTitle: 'Notarized Revision Audit Trail',
+    revStockDeltaHint: 'Compensating stock movement will post to Stock Overseee + Drive copy stamped REV.',
+    revSuccessMsg: 'Notarized revision saved and synced.',
 
     stampCustomer: 'Customer',
     stampContainer: 'Container',
@@ -367,6 +385,15 @@ export const DICT: Record<LangCode, Strings> = {
     missingPreviewTitle: 'Peringatan Proteksi Stok Minus',
     captionCopiedHint: 'Daftar teks disalin ke clipboard — tempel jika WhatsApp mengosongkan caption.',
     deletePendingJob: 'Hapus Pekerjaan Pending',
+    reviseLockedBtn: 'Buat Revisi Ternotarisasi (Rev)',
+    revOwnerOverseeOnly: 'Owner atau Oversee dapat membuat Rev ternotarisasi tanpa menghapus bukti asli.',
+    revReasonLabel: 'Alasan Revisi (wajib untuk audit)',
+    revReasonPlaceholder: 'cth. Salah hitung muatan di truk (10 -> 8), dikoreksi QC',
+    revTargetLabel: 'Target Revisi',
+    revSubmitBtn: 'Notarisasi Rev & Sesuaikan Stok',
+    revHistoryTitle: 'Riwayat Audit Revisi Ternotarisasi',
+    revStockDeltaHint: 'Mutasi penyesuaian stok dicatat ke Stock Overseee + salinan Drive berlabel REV.',
+    revSuccessMsg: 'Revisi ternotarisasi tersimpan & tersinkron.',
 
     stampCustomer: 'Customer',
     stampContainer: 'Kontainer',
@@ -504,6 +531,15 @@ export const DICT: Record<LangCode, Strings> = {
     missingPreviewTitle: 'Pratonton Perlindungan Baki Kurang',
     captionCopiedHint: 'Senarai teks disalin ke papan keratan — tampal jika WhatsApp kosongkan kapsyen.',
     deletePendingJob: 'Padam Kerja Pending',
+    reviseLockedBtn: 'Cipta Semakan Ternotari (Rev)',
+    revOwnerOverseeOnly: 'Owner atau Oversee boleh cipta Rev ternotari sambil mengekalkan bukti asal.',
+    revReasonLabel: 'Sebab Semakan (wajib untuk audit)',
+    revReasonPlaceholder: 'cth. Salah kira kuantiti di lori (10 -> 8), dibetulkan QC',
+    revTargetLabel: 'Sasaran Semakan',
+    revSubmitBtn: 'Notari Rev & Laraskan Stok',
+    revHistoryTitle: 'Jejak Audit Semakan Ternotari',
+    revStockDeltaHint: 'Mutasi pelarasan stok direkod ke Stock Overseee + salinan Drive bertanda REV.',
+    revSuccessMsg: 'Semakan ternotari disimpan & disegerakkan.',
 
     stampCustomer: 'Pelanggan',
     stampContainer: 'Kontena',

@@ -14,6 +14,10 @@ import {
   type StockRow,
   type StockShortageRow,
   type TeamBrand,
+  type TeamOvercamDrivePhoto,
+  type NotarizedRevisionRow,
+  type ReviseOvercamResult,
+  type TeamOvercamJobRow,
 } from './types';
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
@@ -465,4 +469,335 @@ export async function uploadPhotoToOwnerDrive(input: {
     captured_at: input.capturedAt ?? null,
     note: input.note ?? null,
   });
+}
+
+type RawOvercamJobRecord = {
+  id: string;
+  team_id: string;
+  job_ref: string;
+  journal_code: string | null;
+  job_type: 'MUAT' | 'BONGKAR';
+  status: 'pending' | 'finished';
+  location_id: string;
+  customer_name: string;
+  container_number: string | null;
+  truck_plate: string | null;
+  note: string | null;
+  started_at: string;
+  finished_at: string | null;
+  actor_id: string | null;
+  actor_name: string;
+  item_count: number;
+  drive_folder_url: string | null;
+  rev_count: number | null;
+  last_rev_code: string | null;
+  last_rev_reason: string | null;
+  last_rev_at: string | null;
+  last_rev_by: string | null;
+  items_json: TeamOvercamJobRow['items'] | null;
+};
+
+type RawDriveMediaRecord = {
+  id: string;
+  overcam_job_id: string | null;
+  journal_code: string | null;
+  photo_code: string;
+  phase: 'begin' | 'item' | 'finish' | 'doc' | 'note';
+  direction: 'IN' | 'OUT' | 'TRANSFER' | 'ADJUST' | 'JOURNAL';
+  item_name: string | null;
+  qty: number | null;
+  unit: string | null;
+  filename: string | null;
+  captured_at: string | null;
+  drive_web_view_link: string | null;
+  drive_folder_url: string | null;
+  upload_status: 'pending' | 'uploaded' | 'failed';
+  rev_number: number | null;
+  parent_photo_code: string | null;
+  rev_reason: string | null;
+};
+
+export async function listTeamOvercamJobs(limit = 200): Promise<TeamOvercamJobRow[]> {
+  const [jobsRes, mediaRes, locRes] = await Promise.all([
+    supabase
+      .from('overcam_jobs')
+      .select(
+        'id, team_id, job_ref, journal_code, job_type, status, location_id, customer_name, container_number, truck_plate, note, started_at, finished_at, actor_id, actor_name, item_count, drive_folder_url, rev_count, last_rev_code, last_rev_reason, last_rev_at, last_rev_by, items_json',
+      )
+      .order('started_at', { ascending: false })
+      .limit(limit),
+    supabase
+      .from('drive_media')
+      .select(
+        'id, overcam_job_id, journal_code, photo_code, phase, direction, item_name, qty, unit, filename, captured_at, drive_web_view_link, drive_folder_url, upload_status, rev_number, parent_photo_code, rev_reason',
+      )
+      .order('captured_at', { ascending: true })
+      .limit(limit * 4),
+    supabase.from('locations').select('id, code'),
+  ]);
+
+  if (jobsRes.error) throw new Error(jobsRes.error.message);
+  const locCodeById = new Map<string, string>(
+    ((locRes.data ?? []) as { id: string; code: string }[]).map((l) => [l.id, l.code]),
+  );
+
+  const byJobId = new Map<string, TeamOvercamDrivePhoto[]>();
+  const byJournal = new Map<string, TeamOvercamDrivePhoto[]>();
+  for (const m of (mediaRes.data ?? []) as RawDriveMediaRecord[]) {
+    const item: TeamOvercamDrivePhoto = {
+      id: m.id,
+      journal_code: m.journal_code,
+      photo_code: m.photo_code,
+      phase: m.phase,
+      direction: m.direction,
+      item_name: m.item_name,
+      qty: m.qty == null ? null : Number(m.qty),
+      unit: m.unit,
+      filename: m.filename,
+      captured_at: m.captured_at,
+      drive_web_view_link: m.drive_web_view_link,
+      drive_folder_url: m.drive_folder_url,
+      upload_status: m.upload_status,
+      rev_number: Number(m.rev_number ?? 0),
+      parent_photo_code: m.parent_photo_code,
+      rev_reason: m.rev_reason,
+    };
+    if (m.overcam_job_id) {
+      const list = byJobId.get(m.overcam_job_id) ?? [];
+      list.push(item);
+      byJobId.set(m.overcam_job_id, list);
+    }
+    if (m.journal_code) {
+      const list = byJournal.get(m.journal_code) ?? [];
+      list.push(item);
+      byJournal.set(m.journal_code, list);
+    }
+  }
+
+  return ((jobsRes.data ?? []) as RawOvercamJobRecord[]).map((row) => {
+    const fromId = byJobId.get(row.id) ?? [];
+    const fromCode = row.journal_code ? (byJournal.get(row.journal_code) ?? []) : [];
+    const seenIds = new Set<string>();
+    const photos: TeamOvercamDrivePhoto[] = [];
+    for (const p of [...fromId, ...fromCode]) {
+      if (seenIds.has(p.id)) continue;
+      seenIds.add(p.id);
+      photos.push(p);
+    }
+    return {
+      id: row.id,
+      team_id: row.team_id,
+      job_ref: row.job_ref,
+      journal_code: row.journal_code,
+      job_type: row.job_type,
+      status: row.status,
+      location_id: row.location_id,
+      location_code: locCodeById.get(row.location_id) ?? 'LOC',
+      customer_name: row.customer_name,
+      container_number: row.container_number,
+      truck_plate: row.truck_plate,
+      note: row.note,
+      started_at: row.started_at,
+      finished_at: row.finished_at,
+      actor_id: row.actor_id,
+      actor_name: row.actor_name,
+      item_count: Number(row.item_count ?? 0),
+      drive_folder_url: row.drive_folder_url ?? photos.find((p) => p.drive_folder_url)?.drive_folder_url ?? null,
+      rev_count: Number(row.rev_count ?? 0),
+      last_rev_code: row.last_rev_code,
+      last_rev_reason: row.last_rev_reason,
+      last_rev_at: row.last_rev_at,
+      last_rev_by: row.last_rev_by,
+      items: Array.isArray(row.items_json) ? row.items_json : [],
+      photos,
+    };
+  });
+}
+
+export async function getTeamOvercamJob(id: string): Promise<TeamOvercamJobRow | null> {
+  const { data: rowData, error } = await supabase
+    .from('overcam_jobs')
+    .select(
+      'id, team_id, job_ref, journal_code, job_type, status, location_id, customer_name, container_number, truck_plate, note, started_at, finished_at, actor_id, actor_name, item_count, drive_folder_url, rev_count, last_rev_code, last_rev_reason, last_rev_at, last_rev_by, items_json',
+    )
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!rowData) return null;
+  const row = rowData as RawOvercamJobRecord;
+
+  const filterExpr = row.journal_code
+    ? `overcam_job_id.eq.${row.id},journal_code.eq.${row.journal_code}`
+    : `overcam_job_id.eq.${row.id}`;
+  const [mediaRes, locRes] = await Promise.all([
+    supabase
+      .from('drive_media')
+      .select(
+        'id, overcam_job_id, journal_code, photo_code, phase, direction, item_name, qty, unit, filename, captured_at, drive_web_view_link, drive_folder_url, upload_status, rev_number, parent_photo_code, rev_reason',
+      )
+      .or(filterExpr)
+      .order('captured_at', { ascending: true }),
+    supabase.from('locations').select('id, code').eq('id', row.location_id).maybeSingle(),
+  ]);
+
+  const photos: TeamOvercamDrivePhoto[] = ((mediaRes.data ?? []) as RawDriveMediaRecord[]).map((m) => ({
+    id: m.id,
+    journal_code: m.journal_code,
+    photo_code: m.photo_code,
+    phase: m.phase,
+    direction: m.direction,
+    item_name: m.item_name,
+    qty: m.qty == null ? null : Number(m.qty),
+    unit: m.unit,
+    filename: m.filename,
+    captured_at: m.captured_at,
+    drive_web_view_link: m.drive_web_view_link,
+    drive_folder_url: m.drive_folder_url,
+    upload_status: m.upload_status,
+    rev_number: Number(m.rev_number ?? 0),
+    parent_photo_code: m.parent_photo_code,
+    rev_reason: m.rev_reason,
+  }));
+
+  return {
+    id: row.id,
+    team_id: row.team_id,
+    job_ref: row.job_ref,
+    journal_code: row.journal_code,
+    job_type: row.job_type,
+    status: row.status,
+    location_id: row.location_id,
+    location_code: (locRes.data as { code?: string } | null)?.code ?? 'LOC',
+    customer_name: row.customer_name,
+    container_number: row.container_number,
+    truck_plate: row.truck_plate,
+    note: row.note,
+    started_at: row.started_at,
+    finished_at: row.finished_at,
+    actor_id: row.actor_id,
+    actor_name: row.actor_name,
+    item_count: Number(row.item_count ?? 0),
+    drive_folder_url: row.drive_folder_url ?? photos.find((p) => p.drive_folder_url)?.drive_folder_url ?? null,
+    rev_count: Number(row.rev_count ?? 0),
+    last_rev_code: row.last_rev_code,
+    last_rev_reason: row.last_rev_reason,
+    last_rev_at: row.last_rev_at,
+    last_rev_by: row.last_rev_by,
+    items: Array.isArray(row.items_json) ? row.items_json : [],
+    photos,
+  };
+}
+
+export async function reviseOvercamJobItem(input: {
+  overcamJobId: string;
+  itemId?: string | null;
+  reason: string;
+  newCustomerName?: string | null;
+  newContainerNumber?: string | null;
+  newTruckPlate?: string | null;
+  newNote?: string | null;
+  newProductId?: string | null;
+  newGradeId?: string | null;
+  newPickGrade?: boolean;
+  newQty?: number | null;
+}): Promise<ReviseOvercamResult> {
+  const { data, error } = await supabase.rpc('revise_overcam_job_item', {
+    p_overcam_job_id: input.overcamJobId,
+    p_item_id: input.itemId ?? null,
+    p_reason: input.reason.trim(),
+    p_new_customer_name: input.newCustomerName ?? null,
+    p_new_container_number: input.newContainerNumber ?? null,
+    p_new_truck_plate: input.newTruckPlate ?? null,
+    p_new_note: input.newNote ?? null,
+    p_new_product_id: input.newProductId ?? null,
+    p_new_grade_id: input.newGradeId ?? null,
+    p_new_pick_grade: Boolean(input.newPickGrade),
+    p_new_qty: input.newQty ?? null,
+  });
+  if (error) throw new Error(error.message);
+  return data as ReviseOvercamResult;
+}
+
+export async function notarizeDriveRevision(input: {
+  revCode: string;
+  revNumber: number;
+  journalCode?: string | null;
+  origPhotoCode?: string | null;
+  originalDriveFileId?: string | null;
+  driveFolderUrl?: string | null;
+  revisedItemName: string;
+  customerName?: string | null;
+  containerNumber?: string | null;
+  truckPlate?: string | null;
+  action?: string | null;
+  reason: string;
+  qty?: number | null;
+  unit?: string | null;
+  overcamJobId: string;
+  locationId: string;
+  category?: string;
+  phase?: 'begin' | 'item' | 'finish';
+  notarizedRevisionId?: string;
+  sha256Hash?: string;
+  monthFolder?: string;
+  dayFolder?: string;
+  jobFolder?: string;
+}): Promise<{
+  ok?: boolean;
+  skipped?: boolean;
+  reason?: string;
+  drive_file_id?: string | null;
+  drive_web_view_link?: string | null;
+  drive_folder_url?: string | null;
+  filename?: string | null;
+}> {
+  const { data, error } = await supabase.functions.invoke('gdrive-upload', {
+    body: {
+      action: 'notarize_revision',
+      rev_code: input.revCode,
+      rev_number: input.revNumber,
+      journal_code: input.journalCode ?? null,
+      orig_photo_code: input.origPhotoCode ?? null,
+      original_drive_file_id: input.originalDriveFileId ?? null,
+      drive_folder_url: input.driveFolderUrl ?? null,
+      revised_item_name: input.revisedItemName,
+      customer_name: input.customerName ?? null,
+      container_number: input.containerNumber ?? null,
+      truck_plate: input.truckPlate ?? null,
+      direction: input.action ?? 'ADJUST',
+      reason: input.reason,
+      qty: input.qty ?? null,
+      unit: input.unit ?? null,
+      overcam_job_id: input.overcamJobId,
+      location_id: input.locationId,
+      category: input.category ?? 'journal',
+      phase: input.phase ?? 'item',
+      notarized_revision_id: input.notarizedRevisionId ?? null,
+      sha256_hash: input.sha256Hash ?? null,
+      month_folder: input.monthFolder ?? null,
+      day_folder: input.dayFolder ?? null,
+      job_folder: input.jobFolder ?? null,
+    },
+  });
+  if (error) throw new Error(error.message);
+  return (data ?? {}) as {
+    ok?: boolean;
+    skipped?: boolean;
+    reason?: string;
+    drive_file_id?: string | null;
+    drive_web_view_link?: string | null;
+    drive_folder_url?: string | null;
+    filename?: string | null;
+  };
+}
+
+export async function listJobNotarizedRevisions(jobId: string): Promise<NotarizedRevisionRow[]> {
+  const { data, error } = await supabase
+    .from('notarized_revisions')
+    .select('*')
+    .or(`entity_id.eq.${jobId},entity_id.like.${jobId}:%`)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as NotarizedRevisionRow[];
 }

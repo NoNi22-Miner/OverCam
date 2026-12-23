@@ -404,6 +404,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
   );
 
   const syncAllPendingFinished = useCallback(async () => {
+    if (Platform.OS === 'web') return;
     if (!online || syncingRef.current || !session?.user.id) return;
     const needsSync = jobsRef.current.some(
       (j) => j.status === 'finished' && (j.syncStatus !== 'synced' || j.driveStatus === 'queued'),
@@ -428,15 +429,18 @@ export function JobsProvider({ children }: { children: ReactNode }) {
     }
   }, [online, session?.user.id, syncSingleFinishedJob, persist]);
 
-  // Auto-sync queued finished jobs whenever connectivity returns
+  // Auto-sync queued finished jobs whenever connectivity returns (mobile only)
   useEffect(() => {
-    if (online && session?.user.id) {
+    if (Platform.OS !== 'web' && online && session?.user.id) {
       syncAllPendingFinished();
     }
   }, [online, session?.user.id, syncAllPendingFinished]);
 
   const startJob = useCallback<JobsContextValue['startJob']>(
     async (input) => {
+      if (Platform.OS === 'web') {
+        throw new Error('OverCam Web is read-only. Capture and submit proof photos on the mobile app.');
+      }
       const id = Crypto.randomUUID();
       const now = new Date().toISOString();
       const uid = session?.user.id || 'anon';
@@ -496,6 +500,9 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
   const addItemToJob = useCallback<JobsContextValue['addItemToJob']>(
     async (jobId, itemInput) => {
+      if (Platform.OS === 'web') {
+        throw new Error('OverCam Web is read-only. Attach items using the mobile camera app.');
+      }
       const item: JobItemLine = {
         ...itemInput,
         id: Crypto.randomUUID(),
@@ -515,6 +522,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
   const adjustPendingJob = useCallback<JobsContextValue['adjustPendingJob']>(
     async (jobId, patch) => {
+      if (Platform.OS === 'web') return;
       const target = jobsRef.current.find((j) => j.id === jobId);
       if (!target) return;
       let updated = updatePendingJobFields(target, patch);
@@ -529,6 +537,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
   const adjustPendingItem = useCallback<JobsContextValue['adjustPendingItem']>(
     async (jobId, itemId, patch) => {
+      if (Platform.OS === 'web') return;
       const next = jobsRef.current.map((j) => (j.id === jobId ? updatePendingJobItem(j, itemId, patch) : j));
       await persist(next);
     },
@@ -537,6 +546,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
   const deletePendingItem = useCallback<JobsContextValue['deletePendingItem']>(
     async (jobId, itemId) => {
+      if (Platform.OS === 'web') return;
       const next = jobsRef.current.map((j) => (j.id === jobId ? removePendingJobItem(j, itemId) : j));
       await persist(next);
     },
@@ -545,6 +555,9 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
   const swapPendingPhoto = useCallback<JobsContextValue['swapPendingPhoto']>(
     async (jobId, target, photo) => {
+      if (Platform.OS === 'web') {
+        throw new Error('OverCam Web is read-only. Photo retakes must be captured on mobile.');
+      }
       const next = jobsRef.current.map((j) => (j.id === jobId ? replacePendingJobPhoto(j, target, photo) : j));
       await persist(next);
     },
@@ -553,6 +566,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
   const discardPendingJob = useCallback<JobsContextValue['discardPendingJob']>(
     async (jobId) => {
+      if (Platform.OS === 'web') return;
       const target = jobsRef.current.find((j) => j.id === jobId);
       if (!target || target.status === 'finished') return;
       await cancelJobReminder(target.notificationId);
@@ -563,6 +577,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
   const syncPendingAnnouncement = useCallback<JobsContextValue['syncPendingAnnouncement']>(
     async (jobId) => {
+      if (Platform.OS === 'web') return;
       const target = jobsRef.current.find((j) => j.id === jobId);
       if (!target || target.status !== 'pending' || !online) return;
       try {
@@ -581,6 +596,9 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
   const setStampedPhotosAndFinish = useCallback<JobsContextValue['setStampedPhotosAndFinish']>(
     async (jobId, stampedMap) => {
+      if (Platform.OS === 'web') {
+        throw new Error('OverCam Web is read-only. Finish & stock sync must run on the mobile app.');
+      }
       const target = jobsRef.current.find((j) => j.id === jobId);
       if (!target) throw new Error('Job not found');
       await cancelJobReminder(target.notificationId);

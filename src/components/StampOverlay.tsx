@@ -25,6 +25,7 @@ export type StampOverlayProps = {
   gradeName?: string;
   qty?: number;
   unit?: string;
+  revNo?: number | null;
   compact?: boolean;
 };
 
@@ -97,8 +98,15 @@ export function StampOverlay(props: StampOverlayProps) {
             )}
           </View>
         </View>
-        <View style={[styles.badge, { backgroundColor: badgeBg }]}>
-          <Text style={[styles.badgeText, { color: badgeColor }]}>{badgeLabel}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          {!!props.revNo && props.revNo > 0 && (
+            <View style={[styles.badge, { backgroundColor: '#F59E0B' }]}>
+              <Text style={[styles.badgeText, { color: '#0F172A' }]}>REV{props.revNo}</Text>
+            </View>
+          )}
+          <View style={[styles.badge, { backgroundColor: badgeBg }]}>
+            <Text style={[styles.badgeText, { color: badgeColor }]}>{badgeLabel}</Text>
+          </View>
         </View>
       </View>
 

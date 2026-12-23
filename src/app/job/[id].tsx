@@ -3,10 +3,12 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,7 +23,7 @@ import {
   type StampBatchRendererHandle,
 } from '../../components/StampBatchRenderer';
 import { StampOverlay } from '../../components/StampOverlay';
-import { stockAtLocation } from '../../lib/api';
+import { getTeamOvercamJob, stockAtLocation } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { tr } from '../../lib/i18n';
 import {
@@ -29,18 +31,25 @@ import {
   effectiveJobJournalCode,
   formatClock,
   formatQty,
+  formatStampDate,
 } from '../../lib/jobLogic';
 import { pickImageFromStorage } from '../../lib/imageRead';
 import { formatPhotoCode } from '../../lib/journalCode';
 import { useJobs } from '../../lib/jobsStore';
-import { savePhotosToGallery, shareOrderedJobBundle, sharePendingAnnouncement } from '../../lib/shareBundle';
-import type { Product, StockRow } from '../../lib/types';
+import {
+  savePhotosToGallery,
+  shareOrderedJobBundle,
+  sharePendingAnnouncement,
+  shareTextReport,
+} from '../../lib/shareBundle';
+import type { Product, StockRow, TeamOvercamJobRow } from '../../lib/types';
 
 type RetakeTarget = { kind: 'start' } | { kind: 'finish' } | { kind: 'item'; itemId: string };
 
 export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const isWeb = Platform.OS === 'web';
   const {
     online,
     brand,
@@ -63,7 +72,10 @@ export default function JobDetailScreen() {
   } = useJobs();
 
   const L = tr(prefs.uiLang);
-  const job = jobs.find((j) => j.id === id);
+  const localJob = jobs.find((j) => j.id === id);
+
+  const [serverJob, setServerJob] = useState<TeamOvercamJobRow | null>(null);
+  const [serverLoading, setServerLoading] = useState(false);
 
   const rendererRef = useRef<StampBatchRendererHandle>(null);
   const retakeCameraRef = useRef<CameraView>(null);
@@ -73,26 +85,61 @@ export default function JobDetailScreen() {
   const [stockRows, setStockRows] = useState<StockRow[]>([]);
   const [busy, setBusy] = useState(false);
 
-  // Load live stock for minus-stock protection preview while job is pending
   useEffect(() => {
-    if (!job || job.status !== 'pending' || !online) return;
-    stockAtLocation(job.locationId)
+    if ((!isWeb && localJob) || !id || !online) return;
+    let active = true;
+    Promise.resolve()
+      .then(() => {
+        if (active) setServerLoading(true);
+        return getTeamOvercamJob(id);
+      })
+      .then((res) => {
+        if (active) setServerJob(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setServerLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, isWeb, localJob, online]);
+
+  const localJobId = localJob?.id;
+  const localJobStatus = localJob?.status;
+  const localJobLocId = localJob?.locationId;
+
+  // Load live stock for minus-stock protection preview while job is pending on mobile
+  useEffect(() => {
+    if (isWeb || !localJobId || localJobStatus !== 'pending' || !localJobLocId || !online) return;
+    stockAtLocation(localJobLocId)
       .then(setStockRows)
       .catch(() => {});
-  }, [job?.id, job?.status, job?.locationId, online]);
+  }, [isWeb, localJobId, localJobStatus, localJobLocId, online]);
 
-  if (!job) {
+  if ((isWeb || !localJob) && serverJob) {
+    return <ReadOnlyServerJobView job={serverJob} isWeb={isWeb} onBack={() => router.back()} />;
+  }
+
+  if (!localJob) {
     return (
       <SafeAreaView style={styles.center}>
-        <Text style={styles.meta}>Job not found.</Text>
-        <Pressable onPress={() => router.back()} style={styles.outlineBtn}>
-          <Text style={styles.outlineBtnText}>Back</Text>
-        </Pressable>
+        {serverLoading ? (
+          <ActivityIndicator size="large" color="#0284C7" />
+        ) : (
+          <>
+            <Text style={styles.meta}>Job not found.</Text>
+            <Pressable onPress={() => router.back()} style={styles.outlineBtn}>
+              <Text style={styles.outlineBtnText}>Back</Text>
+            </Pressable>
+          </>
+        )}
       </SafeAreaView>
     );
   }
 
-  const locked = job.status === 'finished';
+  const job = localJob;
+  const locked = isWeb || job.status === 'finished';
   const jCode = effectiveJobJournalCode(job);
   const captionPreview = buildJobTimelineCaption(
     job,
@@ -615,6 +662,182 @@ export default function JobDetailScreen() {
         }}
         onClose={() => setEditItemProductId(null)}
       />
+    </SafeAreaView>
+  );
+}
+
+function ReadOnlyServerJobView({
+  job,
+  isWeb,
+  onBack,
+}: {
+  job: TeamOvercamJobRow;
+  isWeb: boolean;
+  onBack: () => void;
+}) {
+  const locked = job.status === 'finished';
+  const jCode = job.journal_code || job.job_ref;
+  const startClock = `${formatStampDate(job.started_at)} ${formatClock(job.started_at)}`;
+  const finishClock = job.finished_at
+    ? `${formatStampDate(job.finished_at)} ${formatClock(job.finished_at)}`
+    : null;
+
+  const summaryLines = [
+    `${jCode} · ${job.job_type} (${locked ? 'FINISHED' : 'PENDING'})`,
+    `Customer: ${job.customer_name}${job.container_number ? ` [${job.container_number}]` : ''}${job.truck_plate ? ` (${job.truck_plate})` : ''}`,
+    `Location: ${job.location_code} · Staff: ${job.actor_name}`,
+    `Start: ${startClock}${finishClock ? ` · Finish: ${finishClock}` : ''}`,
+    ...job.items.map((it, idx) => {
+      const name = it.product_name ?? it.productName ?? 'Item';
+      const grade = it.grade_name ?? it.gradeName ?? '';
+      const qty = it.qty != null ? formatQty(it.qty) : '?';
+      const unit = it.unit ?? '';
+      const pCode = it.photo_code ?? it.photoCode ?? formatPhotoCode(jCode, idx + 2);
+      return `${idx + 1}. ${it.action ?? ''} ${name}${grade ? ` (${grade})` : ''} = ${qty} ${unit} (${pCode})`;
+    }),
+    job.note ? `Note: ${job.note}` : '',
+    job.drive_folder_url ? `Drive Folder: ${job.drive_folder_url}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return (
+    <SafeAreaView style={styles.root}>
+      <View style={styles.header}>
+        <Pressable onPress={onBack} style={styles.backBtn}>
+          <Text style={styles.backText}>←</Text>
+        </Pressable>
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          {jCode} · {job.job_type} {locked ? '🔒' : '⏱️'}
+        </Text>
+        <View style={{ width: 32 }} />
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={[styles.banner, locked ? styles.bannerLocked : styles.bannerEditable]}>
+          <Text style={[styles.bannerText, { color: locked ? '#15803D' : '#0369A1' }]}>
+            {isWeb
+              ? '👁️ Web Read-Only View — Photo proofs and edits remain strictly mobile-only.'
+              : locked
+                ? '🔒 Synced finished job from team server (Read-Only).'
+                : '⏱️ Pending job synced from another phone (Read-Only on this device).'}
+          </Text>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A' }}>
+            {job.customer_name}
+            {job.container_number ? ` [${job.container_number}]` : ''}
+          </Text>
+          <Text style={styles.meta}>
+            Location: {job.location_code} · By: {job.actor_name}
+            {job.truck_plate ? ` · Plate: ${job.truck_plate}` : ''}
+          </Text>
+          <Text style={styles.meta}>
+            Start: {startClock}
+            {finishClock ? ` · Finish: ${finishClock}` : ''}
+          </Text>
+          {job.note ? <Text style={{ fontSize: 12, color: '#334155' }}>Note: {job.note}</Text> : null}
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.photoTitle}>Items ({job.items.length})</Text>
+          {job.items.length === 0 ? (
+            <Text style={styles.meta}>No items recorded on this job yet.</Text>
+          ) : (
+            job.items.map((it, idx) => {
+              const name = it.product_name ?? it.productName ?? 'Item';
+              const grade = it.grade_name ?? it.gradeName ?? '';
+              const qty = it.qty != null ? formatQty(it.qty) : '?';
+              const unit = it.unit ?? '';
+              const pCode = it.photo_code ?? it.photoCode ?? formatPhotoCode(jCode, idx + 2);
+              return (
+                <View
+                  key={`${pCode}-${idx}`}
+                  style={{
+                    paddingVertical: 7,
+                    borderTopWidth: idx ? StyleSheet.hairlineWidth : 0,
+                    borderTopColor: '#E2E8F0',
+                    gap: 2,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }}>
+                    {idx + 1}. {name}
+                    {grade ? ` (Grade ${grade})` : ''}
+                  </Text>
+                  <Text style={styles.meta}>
+                    {it.action ?? job.job_type} · {qty} {unit} · Photo Code: {pCode}
+                  </Text>
+                </View>
+              );
+            })
+          )}
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.photoTitle}>Drive Photo Proof Index ({job.photos.length})</Text>
+          {job.photos.length === 0 ? (
+            <Text style={styles.meta}>No Drive photo metadata synced for this job yet.</Text>
+          ) : (
+            job.photos.map((p, idx) => (
+              <View
+                key={p.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  paddingVertical: 8,
+                  borderTopWidth: idx ? StyleSheet.hairlineWidth : 0,
+                  borderTopColor: '#E2E8F0',
+                }}
+              >
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A' }}>
+                    {p.photo_code} · {p.phase.toUpperCase()} ({p.direction})
+                  </Text>
+                  <Text style={styles.meta} numberOfLines={2}>
+                    {p.item_name || p.filename || 'Proof image'}
+                    {p.qty != null ? ` · ${formatQty(p.qty)} ${p.unit ?? ''}` : ''}
+                  </Text>
+                  <Text style={styles.meta}>
+                    {p.captured_at ? `${formatStampDate(p.captured_at)} ${formatClock(p.captured_at)} · ` : ''}
+                    Drive: {p.upload_status}
+                  </Text>
+                </View>
+                {p.drive_web_view_link && (
+                  <Pressable
+                    onPress={() => Linking.openURL(p.drive_web_view_link!)}
+                    style={[styles.smallBtn, { borderColor: '#0284C7', backgroundColor: '#E0F2FE' }]}
+                  >
+                    <Text style={[styles.smallBtnText, { color: '#0369A1' }]}>Open Photo →</Text>
+                  </Pressable>
+                )}
+              </View>
+            ))
+          )}
+
+          {job.drive_folder_url && (
+            <Pressable
+              onPress={() => Linking.openURL(job.drive_folder_url!)}
+              style={styles.driveLinkBtn}
+            >
+              <Text style={styles.driveLinkText}>☁️ Open Owner Google Drive Folder</Text>
+            </Pressable>
+          )}
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.fieldLabel}>Timeline Summary</Text>
+          <Text style={styles.captionBox}>{summaryLines}</Text>
+          <Pressable
+            onPress={() => shareTextReport(summaryLines, `OverCam ${jCode}`)}
+            style={styles.primaryBtn}
+          >
+            <Text style={styles.primaryBtnText}>📤 Copy / Share Read-Only Summary</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }

@@ -104,6 +104,16 @@ export type JobPhoto = {
 
 export type JobItemAction = 'OUT' | 'TRANSFER' | 'IN';
 
+export type ItemRevisionRecord = {
+  rev_no: number;
+  rev_code: string;
+  rev_name: string;
+  reason: string;
+  actor_name: string;
+  is_web?: boolean;
+  created_at: string;
+};
+
 export type JobItemLine = {
   id: string;
   /** Deterministic UUID used as p_client_id for idempotent Stock Oversee sync. */
@@ -125,6 +135,12 @@ export type JobItemLine = {
   synced?: boolean;
   missingQty?: number;
   syncError?: string | null;
+  revCount?: number;
+  revCode?: string | null;
+  origProductName?: string | null;
+  origQty?: number | null;
+  origPhotoCode?: string | null;
+  revisions?: ItemRevisionRecord[];
 };
 
 export type OverCamJob = {
@@ -155,6 +171,11 @@ export type OverCamJob = {
   driveStatus: DriveUploadStatus;
   driveFolderUrl?: string | null;
   lastError?: string | null;
+  revCount?: number;
+  lastRevCode?: string | null;
+  lastRevReason?: string | null;
+  lastRevAt?: string | null;
+  lastRevBy?: string | null;
 };
 
 export type StockShortageRow = {
@@ -207,4 +228,124 @@ export type DriveStatus = {
   owner_email: string | null;
   connected_at: string | null;
   client_id: string | null;
+};
+
+export type TeamOvercamDrivePhoto = {
+  id: string;
+  journal_code: string | null;
+  photo_code: string;
+  phase: 'begin' | 'item' | 'finish' | 'doc' | 'note';
+  direction: 'IN' | 'OUT' | 'TRANSFER' | 'ADJUST' | 'JOURNAL';
+  item_name: string | null;
+  qty: number | null;
+  unit: string | null;
+  filename: string | null;
+  captured_at: string | null;
+  drive_web_view_link: string | null;
+  drive_folder_url: string | null;
+  upload_status: 'pending' | 'uploaded' | 'failed';
+  rev_number?: number;
+  parent_photo_code?: string | null;
+  rev_reason?: string | null;
+};
+
+export type TeamOvercamJobRow = {
+  id: string;
+  team_id: string;
+  job_ref: string;
+  journal_code: string | null;
+  job_type: JobType;
+  status: 'pending' | 'finished';
+  location_id: string;
+  location_code: string;
+  customer_name: string;
+  container_number: string | null;
+  truck_plate: string | null;
+  note: string | null;
+  started_at: string;
+  finished_at: string | null;
+  actor_id: string | null;
+  actor_name: string;
+  item_count: number;
+  drive_folder_url: string | null;
+  rev_count: number;
+  last_rev_code: string | null;
+  last_rev_reason: string | null;
+  last_rev_at: string | null;
+  last_rev_by: string | null;
+  items: {
+    id?: string;
+    action?: JobItemAction;
+    product_id?: string;
+    product_name?: string;
+    productName?: string;
+    orig_product_name?: string;
+    grade_name?: string;
+    gradeName?: string;
+    qty?: number;
+    orig_qty?: number;
+    unit?: string;
+    photo_code?: string;
+    photoCode?: string;
+    orig_photo_code?: string;
+    rev_count?: number;
+    rev_code?: string;
+    last_rev_reason?: string;
+    last_rev_at?: string;
+    last_rev_by?: string;
+    revisions?: ItemRevisionRecord[];
+  }[];
+  photos: TeamOvercamDrivePhoto[];
+};
+
+export type NotarizedRevisionRow = {
+  id: string;
+  team_id: string;
+  location_id: string | null;
+  entity_type: string;
+  entity_id: string;
+  rev_number: number;
+  rev_code: string | null;
+  rev_name: string | null;
+  action: string;
+  reason: string | null;
+  before_data: Record<string, unknown> | null;
+  after_data: Record<string, unknown> | null;
+  delta_qty: number | null;
+  actor_id: string | null;
+  actor_name: string;
+  device_key: string | null;
+  is_web: boolean;
+  drive_file_id: string | null;
+  drive_folder_url: string | null;
+  drive_web_view_link: string | null;
+  sha256_hash: string;
+  created_at: string;
+};
+
+export type ReviseOvercamResult = {
+  ok: boolean;
+  notarized_revision_id: string;
+  sha256_hash: string;
+  overcam_job_id: string;
+  journal_code: string | null;
+  job_rev_count: number;
+  item_rev_count: number;
+  rev_code: string;
+  orig_photo_code: string | null;
+  revised_item_name: string;
+  raw_item_name: string;
+  qty: number | null;
+  unit: string | null;
+  customer_name: string;
+  container_number: string | null;
+  truck_plate: string | null;
+  location_id: string;
+  action: 'IN' | 'OUT' | 'TRANSFER';
+  original_drive_file_id: string | null;
+  drive_folder_url: string | null;
+  comp_movement_ids: number[];
+  is_web: boolean;
+  actor_name: string;
+  created_at: string;
 };

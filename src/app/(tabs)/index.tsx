@@ -3,9 +3,10 @@ import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'ex
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { extractTextFromImage } from 'expo-text-extractor';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -17,19 +18,210 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ItemPickerModal } from '../../components/ItemPickerModal';
 import { StampOverlay } from '../../components/StampOverlay';
+import { listTeamOvercamJobs } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { tr } from '../../lib/i18n';
 import { pickImageFromStorage } from '../../lib/imageRead';
-import { effectiveJobJournalCode } from '../../lib/jobLogic';
+import { effectiveJobJournalCode, formatClock, formatStampDate } from '../../lib/jobLogic';
 import { formatPhotoCode } from '../../lib/journalCode';
 import { useJobs } from '../../lib/jobsStore';
 import { matchProducts } from '../../lib/match';
-import type { JobItemAction, JobType, Product } from '../../lib/types';
+import type { JobItemAction, JobType, Product, TeamOvercamJobRow } from '../../lib/types';
 
 type SubPanel = 'start' | 'item' | 'finish';
 type CaptureMode = 'photo' | 'barcode' | 'ocr';
 
+function stockOverseePortalUrl(): string {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return `${window.location.origin}/Stock-Overseee/`;
+  }
+  return 'https://stock-overseee.vercel.app/Stock-Overseee/';
+}
+
+function WebReadOnlyCameraPortal() {
+  const { online, profile, effectivePtName } = useAuth();
+  const router = useRouter();
+  const [jobs, setJobs] = useState<TeamOvercamJobRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr(null);
+    try {
+      const data = await listTeamOvercamJobs(120);
+      setJobs(data);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (online) load();
+      else setLoading(false);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [online, load]);
+
+  const stats = useMemo(() => {
+    const customers = new Set<string>();
+    let pending = 0;
+    let finished = 0;
+    for (const j of jobs) {
+      if (j.status === 'pending') pending += 1;
+      else finished += 1;
+      const c = j.customer_name?.trim().toLowerCase();
+      if (c) customers.add(c);
+    }
+    return { total: jobs.length, pending, finished, customers: customers.size };
+  }, [jobs]);
+
+  return (
+    <SafeAreaView style={styles.root} edges={['top']}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          backgroundColor: '#FFFFFF',
+          borderBottomWidth: 1,
+          borderBottomColor: '#E2E8F0',
+        }}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A' }}>
+            OverCam Web · Read-Only Monitor
+          </Text>
+          <Text style={{ fontSize: 12, color: '#64748B' }}>
+            {effectivePtName || 'Team'} · {profile?.display_name || 'Staff'}
+          </Text>
+        </View>
+        <Pressable
+          onPress={load}
+          style={[styles.smallChip, { borderColor: '#0284C7', backgroundColor: '#E0F2FE' }]}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '800', color: '#0369A1' }}>
+            {loading ? 'Loading...' : '⟳ Refresh'}
+          </Text>
+        </Pressable>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.controlsContent}>
+        <View
+          style={{
+            backgroundColor: '#E0F2FE',
+            borderColor: '#0284C7',
+            borderWidth: 1,
+            borderRadius: 14,
+            padding: 14,
+            gap: 8,
+          }}
+        >
+          <Text style={{ fontSize: 15, fontWeight: '800', color: '#0369A1' }}>
+            📷 Camera & Photo Proofs Stay Mobile-Only
+          </Text>
+          <Text style={{ fontSize: 13, color: '#0F172A', lineHeight: 19 }}>
+            OverCam Web is strictly read-only: no camera capture, no image upload, and no job creation on browsers. View real team proof-of-work jobs, Drive photo links, and customer records here, or use Stock Overseee Web to key in paper movements &amp; master data.
+          </Text>
+          <Pressable
+            onPress={() => Linking.openURL(stockOverseePortalUrl())}
+            style={[styles.shutterBtn, { backgroundColor: '#0369A1', marginTop: 4 }]}
+          >
+            <Text style={styles.shutterText}>Open Stock Overseee Web (Paper Entry &amp; Master Data) →</Text>
+          </Pressable>
+        </View>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {[
+            { label: 'Server Jobs', value: stats.total, color: '#0284C7' },
+            { label: 'Pending', value: stats.pending, color: '#D97706' },
+            { label: 'Finished 🔒', value: stats.finished, color: '#15803D' },
+            { label: 'Customers', value: stats.customers, color: '#6A1B9A' },
+          ].map((tile) => (
+            <View
+              key={tile.label}
+              style={{
+                flex: 1,
+                minWidth: 120,
+                backgroundColor: '#FFFFFF',
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: '#E2E8F0',
+                padding: 12,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>{tile.label}</Text>
+              <Text style={{ fontSize: 22, fontWeight: '800', color: tile.color }}>{tile.value}</Text>
+            </View>
+          ))}
+        </View>
+
+        <View style={styles.row2}>
+          <Pressable onPress={() => router.push('/(tabs)/jobs')} style={[styles.choiceBtn, styles.choiceBongkar]}>
+            <Text style={styles.choiceText}>📋 Pending &amp; Daily Report</Text>
+          </Pressable>
+          <Pressable onPress={() => router.push('/(tabs)/missing')} style={[styles.choiceBtn, styles.choiceMuat]}>
+            <Text style={styles.choiceText}>⚠️ Missing Qty</Text>
+          </Pressable>
+        </View>
+
+        {err && <Text style={{ color: '#DC2626', fontWeight: '700' }}>{err}</Text>}
+
+        <Text style={styles.sectionHint}>Recent Mobile Jobs ({jobs.length})</Text>
+        {jobs.slice(0, 12).map((j) => (
+          <Pressable
+            key={j.id}
+            onPress={() => router.push(`/job/${j.id}`)}
+            style={styles.truckRow}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.truckTitle}>
+                {j.status === 'finished' ? '🔒' : '⏱️'} {j.customer_name}
+                {j.container_number ? ` [${j.container_number}]` : ''}
+              </Text>
+              <Text style={styles.truckMeta}>
+                {j.journal_code || j.job_ref} · {j.job_type} · {j.location_code} · {j.item_count} item(s) ·{' '}
+                {formatStampDate(j.started_at)} {formatClock(j.started_at)}
+              </Text>
+              <Text style={styles.truckMeta}>By {j.actor_name}</Text>
+            </View>
+            {j.drive_folder_url && (
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  Linking.openURL(j.drive_folder_url!);
+                }}
+                style={[styles.smallChip, { borderColor: '#0284C7', backgroundColor: '#E0F2FE' }]}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: '#0369A1' }}>☁️ Drive</Text>
+              </Pressable>
+            )}
+          </Pressable>
+        ))}
+
+        {!loading && jobs.length === 0 && (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>No mobile OverCam jobs recorded for this team yet.</Text>
+          </View>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
 export default function CameraScreen() {
+  if (Platform.OS === 'web') {
+    return <WebReadOnlyCameraPortal />;
+  }
+  return <MobileCameraScreen />;
+}
+
+function MobileCameraScreen() {
   const {
     profile,
     brand,
